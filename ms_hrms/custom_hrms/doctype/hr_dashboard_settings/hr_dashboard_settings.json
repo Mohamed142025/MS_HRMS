@@ -1,0 +1,190 @@
+{
+ "actions": [],
+ "creation": "2026-11-28 12:00:00.000000",
+ "description": "Access, periods and levels of the HR Dashboard (ms_hrms.hr_dashboard).",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "access_section",
+  "viewer_roles",
+  "access_column",
+  "cost_roles",
+  "analysis_section",
+  "analysis_months",
+  "new_employee_months",
+  "analysis_column",
+  "min_attendance_days",
+  "decline_points",
+  "thresholds_section",
+  "high_performance",
+  "low_performance",
+  "thresholds_column",
+  "high_discipline",
+  "low_discipline",
+  "decisions_section",
+  "replacement_cost_months",
+  "bradford_review",
+  "decisions_column",
+  "overtime_hours_per_employee",
+  "months_without_raise"
+ ],
+ "fields": [
+  {
+   "fieldname": "access_section",
+   "fieldtype": "Section Break",
+   "label": "Access",
+   "description": "Who opens the HR Dashboard, and who sees salaries and costs in it. The System Manager and Administrator always see the dashboard; the Administrator always sees costs."
+  },
+  {
+   "fieldname": "viewer_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles That See the Dashboard",
+   "options": "Has Role"
+  },
+  {
+   "fieldname": "access_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cost_roles",
+   "fieldtype": "Table MultiSelect",
+   "label": "Roles That See Salaries and Costs",
+   "options": "Has Role"
+  },
+  {
+   "fieldname": "analysis_section",
+   "fieldtype": "Section Break",
+   "label": "Analysis"
+  },
+  {
+   "fieldname": "analysis_months",
+   "fieldtype": "Int",
+   "label": "Months Analysed",
+   "default": "3",
+   "non_negative": 1,
+   "description": "The period the dashboard opens on, and how long a pattern must last to count as sustained."
+  },
+  {
+   "fieldname": "new_employee_months",
+   "fieldtype": "Int",
+   "label": "New Employee (Months)",
+   "default": "3",
+   "non_negative": 1,
+   "description": "Employees with less service than this are not judged for review of continuation."
+  },
+  {
+   "fieldname": "analysis_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "min_attendance_days",
+   "fieldtype": "Int",
+   "label": "Minimum Attendance Days",
+   "default": "15",
+   "non_negative": 1,
+   "description": "Fewer recorded working days than this in the period: not enough data to judge discipline."
+  },
+  {
+   "fieldname": "decline_points",
+   "fieldtype": "Float",
+   "label": "Decline (Points)",
+   "default": "10",
+   "description": "A drop of this many points between the first and second half of the period counts as a decline."
+  },
+  {
+   "fieldname": "thresholds_section",
+   "fieldtype": "Section Break",
+   "label": "Levels",
+   "description": "Scores are out of 100. Performance is the monthly evaluation's final score; discipline is the attendance index (punctuality 50%, attendance 40%, leaving on time 10%)."
+  },
+  {
+   "fieldname": "high_performance",
+   "fieldtype": "Float",
+   "label": "High Performance From",
+   "default": "85"
+  },
+  {
+   "fieldname": "low_performance",
+   "fieldtype": "Float",
+   "label": "Low Performance Below",
+   "default": "60"
+  },
+  {
+   "fieldname": "thresholds_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "high_discipline",
+   "fieldtype": "Float",
+   "label": "High Discipline From",
+   "default": "90"
+  },
+  {
+   "fieldname": "low_discipline",
+   "fieldtype": "Float",
+   "label": "Low Discipline Below",
+   "default": "75"
+  },
+  {
+   "fieldname": "decisions_section",
+   "fieldtype": "Section Break",
+   "label": "Decisions"
+  },
+  {
+   "fieldname": "replacement_cost_months",
+   "fieldtype": "Float",
+   "label": "Replacement Cost (Months of Salary)",
+   "default": "3",
+   "description": "Hiring, onboarding and the time a new hire takes to reach full output, in months of the role's salary."
+  },
+  {
+   "fieldname": "bradford_review",
+   "fieldtype": "Int",
+   "label": "Bradford Factor to Review",
+   "default": "200",
+   "description": "Spells of absence squared, times days absent, over the period."
+  },
+  {
+   "fieldname": "decisions_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "overtime_hours_per_employee",
+   "fieldtype": "Float",
+   "label": "Overtime Hours per Employee for a Hire",
+   "default": "20",
+   "description": "A department averaging more overtime than this per employee a month, for most of the period, may need another employee."
+  },
+  {
+   "fieldname": "months_without_raise",
+   "fieldtype": "Int",
+   "label": "Months Without a Raise (Retention Risk)",
+   "default": "18"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Custom Hrms",
+ "name": "HR Dashboard Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -37,6 +37,7 @@ after_migrate = [
 	"ms_hrms.app_notifications.setup",
 	"ms_hrms.advance_repayment.setup",
 	"ms_hrms.checkin_guard.setup",
+	"ms_hrms.hr_dashboard.setup",
 ]
 
 # The desk's app switcher opens HR Setup for Frappe HR (hr_app).

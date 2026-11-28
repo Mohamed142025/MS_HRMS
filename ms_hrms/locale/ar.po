@@ -8017,3 +8017,540 @@ msgstr "يُطبَّق على موظفي هذا القسم إذا لم يوجد 
 msgid "يُطبَّق على موظفي هذا المسمى أولاً."
 msgstr "يُطبَّق على موظفي هذا المسمى أولاً."
 
+
+msgid "A department averaging more overtime than this per employee a month, for most of the period, may need another employee."
+msgstr "القسم الذي يتجاوز متوسط العمل الإضافي فيه هذا الحد لكل موظف شهريًا، في معظم الفترة، قد يحتاج إلى موظف إضافي."
+
+msgid "A drop of this many points between the first and second half of the period counts as a decline."
+msgstr "انخفاض بهذا العدد من النقاط بين النصف الأول والثاني من الفترة يُعدّ تراجعًا."
+
+msgid "A new employee's salary"
+msgstr "راتب موظف جديد"
+
+msgid "About {0} extra hours a month: less than half a full-time employee; a part-time hire or redistributing the work may do."
+msgstr "حوالي {0} ساعة إضافية شهريًا: أقل من نصف موظف بدوام كامل؛ قد يكفي تعيين بدوام جزئي أو إعادة توزيع العمل."
+
+msgid "About {0} extra hours a month: roughly {1} full-time employees."
+msgstr "حوالي {0} ساعة إضافية شهريًا: ما يعادل تقريبًا {1} موظف بدوام كامل."
+
+msgid "Absences rising in the second half of the period."
+msgstr "الغياب يزداد في النصف الثاني من الفترة."
+
+msgid "Absent days"
+msgstr "أيام الغياب"
+
+msgid "Among {0} {1}"
+msgstr "بين {0} من {1}"
+
+msgid "Analysis"
+msgstr "التحليل"
+
+msgid "Attendance deductions"
+msgstr "خصومات الحضور"
+
+msgid "Average age"
+msgstr "متوسط العمر"
+
+msgid "Average score"
+msgstr "متوسط الدرجة"
+
+msgid "Average score by month"
+msgstr "متوسط الدرجة شهريًا"
+
+msgid "Average service"
+msgstr "متوسط مدة الخدمة"
+
+msgid "Bradford"
+msgstr "برادفورد"
+
+msgid "Bradford Factor to Review"
+msgstr "معامل برادفورد للمراجعة"
+
+msgid "Bradford factor above the level"
+msgstr "معامل برادفورد فوق الحد"
+
+msgid "Bradford factor {0}: frequent short absences."
+msgstr "معامل برادفورد {0}: غياب قصير متكرر."
+
+msgid "Core"
+msgstr "الأساسيون"
+
+msgid "Cost per employee"
+msgstr "التكلفة لكل موظف"
+
+msgid "Could not load the dashboard."
+msgstr "تعذّر تحميل اللوحة."
+
+msgid "Decline (Points)"
+msgstr "التراجع (نقاط)"
+
+msgid "Default period"
+msgstr "الفترة الافتراضية"
+
+msgid "Departments"
+msgstr "الأقسام"
+
+msgid "Departments whose overtime stays high."
+msgstr "أقسام يظل العمل الإضافي فيها مرتفعًا."
+
+msgid "Discipline"
+msgstr "الانضباط"
+
+msgid "Discipline below {0} in every month (average {1})."
+msgstr "الانضباط أقل من {0} في كل شهر (المتوسط {1})."
+
+msgid "Discipline by department"
+msgstr "الانضباط حسب القسم"
+
+msgid "Discipline fell {0} points in the period."
+msgstr "تراجع الانضباط {0} نقطة خلال الفترة."
+
+msgid "Discipline over 12 months"
+msgstr "الانضباط خلال 12 شهرًا"
+
+msgid "Discipline slipping ({0} points)."
+msgstr "الانضباط يتراجع ({0} نقطة)."
+
+msgid "Discipline {0} (from {1})."
+msgstr "الانضباط {0} (الحد {1})."
+
+msgid "Discipline {0}, below {1}."
+msgstr "الانضباط {0}، أقل من {1}."
+
+msgid "Disciplined, needs development"
+msgstr "منضبط ويحتاج تطوير الأداء"
+
+msgid "Employee not found."
+msgstr "الموظف غير موجود."
+
+msgid "Employees by department"
+msgstr "الموظفون حسب القسم"
+
+msgid "Employees with less service than this are not judged for review of continuation."
+msgstr "الموظفون الأقل خدمة من ذلك لا تُقترح مراجعة استمرارهم."
+
+msgid "Estimated replacement cost"
+msgstr "تكلفة الاستبدال التقديرية"
+
+msgid "Evaluated"
+msgstr "تم تقييمهم"
+
+msgid "Evaluation: {0}"
+msgstr "التقييم: {0}"
+
+msgid "Evaluations"
+msgstr "التقييمات"
+
+msgid "Every employee is on the matrix."
+msgstr "كل الموظفين على المصفوفة."
+
+msgid "Fewer recorded working days than this in the period: not enough data to judge discipline."
+msgstr "إذا قلّت أيام العمل المسجلة في الفترة عن ذلك فالبيانات لا تكفي للحكم على الانضباط."
+
+msgid "Frequent absences"
+msgstr "غياب متكرر"
+
+msgid "Gross pay"
+msgstr "إجمالي الراتب"
+
+msgid "HR Dashboard"
+msgstr "لوحة القيادة"
+
+msgid "HR Dashboard Settings"
+msgstr "إعدادات لوحة القيادة"
+
+msgid "High Discipline From"
+msgstr "انضباط مرتفع من"
+
+msgid "High Performance From"
+msgstr "أداء مرتفع من"
+
+msgid "High performance and high discipline."
+msgstr "أداء مرتفع وانضباط مرتفع."
+
+msgid "Hiring need"
+msgstr "احتياج تعيين"
+
+msgid "Hiring, onboarding and the time a new hire takes to reach full output, in months of the role's salary."
+msgstr "التعيين والتأهيل والوقت الذي يحتاجه الموظف الجديد للوصول إلى كامل إنتاجيته، بعدد أشهر من راتب الوظيفة."
+
+msgid "Improvement plan"
+msgstr "خطة تحسين"
+
+msgid "Joined"
+msgstr "التحقوا"
+
+msgid "Joined and left"
+msgstr "الملتحقون والمغادرون"
+
+msgid "Last 12 months"
+msgstr "آخر 12 شهرًا"
+
+msgid "Last 3 months"
+msgstr "آخر 3 أشهر"
+
+msgid "Late arrivals by department and weekday (% of days present)"
+msgstr "التأخير حسب القسم ويوم الأسبوع (% من أيام الحضور)"
+
+msgid "Late days"
+msgstr "أيام التأخير"
+
+msgid "Levels"
+msgstr "المستويات"
+
+msgid "Low Discipline Below"
+msgstr "انضباط منخفض أقل من"
+
+msgid "Low Performance Below"
+msgstr "أداء منخفض أقل من"
+
+msgid "Low performance and low discipline in every month of the period."
+msgstr "أداء منخفض وانضباط منخفض في كل أشهر الفترة."
+
+msgid "Low performance or discipline, a decline, or frequent absences."
+msgstr "أداء أو انضباط منخفض، أو تراجع، أو غياب متكرر."
+
+msgid "Minimum Attendance Days"
+msgstr "الحد الأدنى لأيام الحضور"
+
+msgid "Monthly evaluation"
+msgstr "التقييم الشهري"
+
+msgid "Monthly payroll"
+msgstr "الرواتب الشهرية"
+
+msgid "Monthly salaries"
+msgstr "الرواتب الشهرية"
+
+msgid "Monthly salary"
+msgstr "الراتب الشهري"
+
+msgid "Monthly trend"
+msgstr "الاتجاه الشهري"
+
+msgid "Months Analysed"
+msgstr "عدد الأشهر المحلَّلة"
+
+msgid "Months Without a Raise (Retention Risk)"
+msgstr "أشهر بدون زيادة (خطر المغادرة)"
+
+msgid "New Employee (Months)"
+msgstr "موظف جديد (أشهر)"
+
+msgid "No Department"
+msgstr "بدون قسم"
+
+msgid "No approved monthly evaluations in this period."
+msgstr "لا توجد تقييمات شهرية معتمدة في هذه الفترة."
+
+msgid "No approved monthly evaluations in this period: decisions that need performance (reward, review of continuation, retention) wait for evaluations. Discipline is judged now."
+msgstr "لا توجد تقييمات شهرية معتمدة في هذه الفترة: القرارات التي تحتاج الأداء (المكافأة، ومراجعة الاستمرار، والاحتفاظ) تنتظر التقييمات، أما الانضباط فيُحكم عليه الآن."
+
+msgid "No data"
+msgstr "لا توجد بيانات"
+
+msgid "No evaluation"
+msgstr "بدون تقييم"
+
+msgid "No events in the last 12 months."
+msgstr "لا توجد أحداث في آخر 12 شهرًا."
+
+msgid "None in this period."
+msgstr "لا يوجد في هذه الفترة."
+
+msgid "Not enough attendance"
+msgstr "حضور غير كافٍ"
+
+msgid "Not on the matrix"
+msgstr "خارج المصفوفة"
+
+msgid "Not set"
+msgstr "غير محدد"
+
+msgid "Nothing to show."
+msgstr "لا يوجد ما يُعرض."
+
+msgid "Open file"
+msgstr "فتح الملف"
+
+msgid "Overtime Hours per Employee for a Hire"
+msgstr "ساعات العمل الإضافي لكل موظف لاقتراح تعيين"
+
+msgid "Overtime cost"
+msgstr "تكلفة العمل الإضافي"
+
+msgid "Overtime cost a month"
+msgstr "تكلفة العمل الإضافي شهريًا"
+
+msgid "Overtime hours"
+msgstr "ساعات العمل الإضافي"
+
+msgid "Payroll cost (gross)"
+msgstr "تكلفة الرواتب (إجمالي)"
+
+msgid "Penalties"
+msgstr "الجزاءات"
+
+msgid "Performance below {0} in every evaluated month (average {1})."
+msgstr "الأداء أقل من {0} في كل شهر تم تقييمه (المتوسط {1})."
+
+msgid "Performance comes from the monthly Employee Evaluation. Once evaluations are approved, this tab, the matrix and the performance decisions fill in."
+msgstr "الأداء مصدره التقييم الشهري للموظف. بعد اعتماد التقييمات ستمتلئ هذه الصفحة والمصفوفة وقرارات الأداء."
+
+msgid "Performance fell {0} points in the period."
+msgstr "تراجع الأداء {0} نقطة خلال الفترة."
+
+msgid "Performance x Discipline"
+msgstr "الأداء × الانضباط"
+
+msgid "Performance {0}, among the highest (from {1})."
+msgstr "الأداء {0}، من الأعلى (الحد {1})."
+
+msgid "Performance {0}, below {1}."
+msgstr "الأداء {0}، أقل من {1}."
+
+msgid "Performers showing signs of leaving."
+msgstr "موظفون جيدون تظهر عليهم مؤشرات المغادرة."
+
+msgid "Performs, discipline weak"
+msgstr "يؤدي جيدًا والانضباط ضعيف"
+
+msgid "Promote or reward"
+msgstr "ترقية أو مكافأة"
+
+msgid "Raise"
+msgstr "زيادة"
+
+msgid "Replacement Cost (Months of Salary)"
+msgstr "تكلفة الاستبدال (أشهر من الراتب)"
+
+msgid "Retention risk"
+msgstr "خطر المغادرة"
+
+msgid "Review of continuation"
+msgstr "مراجعة الاستمرار"
+
+msgid "Risk zone"
+msgstr "منطقة الخطر"
+
+msgid "Roles That See Salaries and Costs"
+msgstr "الأدوار التي ترى الرواتب والتكاليف"
+
+msgid "Roles That See the Dashboard"
+msgstr "الأدوار التي ترى اللوحة"
+
+msgid "Score distribution"
+msgstr "توزيع الدرجات"
+
+msgid "Scores are out of 100. Performance is the monthly evaluation's final score; discipline is the attendance index (punctuality 50%, attendance 40%, leaving on time 10%)."
+msgstr "الدرجات من 100. الأداء هو الدرجة النهائية للتقييم الشهري، والانضباط هو مؤشر الحضور (الالتزام بالمواعيد 50%، والحضور 40%، والانصراف في الموعد 10%)."
+
+msgid "Since last raise"
+msgstr "منذ آخر زيادة"
+
+msgid "Spells of absence squared, times days absent, over the period."
+msgstr "عدد مرات الغياب مربّعًا مضروبًا في أيام الغياب خلال الفترة."
+
+msgid "Stars"
+msgstr "النجوم"
+
+msgid "The matrix needs approved monthly evaluations: no employee has one in this period."
+msgstr "المصفوفة تحتاج تقييمات شهرية معتمدة، ولا يوجد موظف لديه تقييم في هذه الفترة."
+
+msgid "The period the dashboard opens on, and how long a pattern must last to count as sustained."
+msgstr "الفترة التي تفتح عليها اللوحة، والمدة التي يجب أن يستمر فيها النمط ليُعدّ مستمرًا."
+
+msgid "These are suggestions worked out from the data, with their reasons. HR decides: review each case, talk to the employee and their manager, and document the decision."
+msgstr "هذه مقترحات مستخرجة من البيانات مع أسبابها، والقرار للموارد البشرية: راجع كل حالة، وتحدث مع الموظف ومديره، ووثّق القرار."
+
+msgid "Turnover"
+msgstr "معدل الدوران"
+
+msgid "Who opens the HR Dashboard, and who sees salaries and costs in it. The System Manager and Administrator always see the dashboard; the Administrator always sees costs."
+msgstr "من يفتح لوحة القيادة، ومن يرى الرواتب والتكاليف فيها. مدير النظام والمسؤول يريان اللوحة دائمًا، والمسؤول يرى التكاليف دائمًا."
+
+msgid "Why not on the matrix"
+msgstr "سبب عدم الظهور على المصفوفة"
+
+msgid "Workforce"
+msgstr "القوى العاملة"
+
+msgid "You are not allowed to see the HR Dashboard."
+msgstr "غير مسموح لك بفتح لوحة القيادة."
+
+msgid "a month"
+msgstr "شهريًا"
+
+msgid "a year"
+msgstr "سنويًا"
+
+msgid "click a heading to sort"
+msgstr "اضغط على العنوان للترتيب"
+
+msgid "discipline better than {0}% (average {1})"
+msgstr "الانضباط أفضل من {0}% منهم (المتوسط {1})"
+
+msgid "employees"
+msgstr "موظفين"
+
+msgid "gross, average"
+msgstr "إجمالي، متوسط"
+
+msgid "in the period"
+msgstr "في الفترة"
+
+msgid "out of 100"
+msgstr "من 100"
+
+msgid "performance better than {0}% (average {1})"
+msgstr "الأداء أفضل من {0}% منهم (المتوسط {1})"
+
+msgid "{0} a month"
+msgstr "{0} شهريًا"
+
+msgid "{0} attendance penalties in the period."
+msgstr "{0} جزاءات حضور في الفترة."
+
+msgid "{0} employees"
+msgstr "{0} موظف"
+
+msgid "{0} evaluations"
+msgstr "{0} تقييمات"
+
+msgid "{0} hours of overtime a month: risk of burnout."
+msgstr "{0} ساعة عمل إضافي شهريًا: خطر الإرهاق."
+
+msgid "{0} months"
+msgstr "{0} شهر"
+
+msgid "{0} months without a raise."
+msgstr "{0} شهرًا بدون زيادة."
+
+msgid "{0} overtime hours per employee a month, above {1} in {2} of {3} months."
+msgstr "{0} ساعة عمل إضافي لكل موظف شهريًا، فوق {1} في {2} من {3} أشهر."
+
+msgid "{0} years"
+msgstr "{0} سنة"
+
+msgid "{0}: {1} days"
+msgstr "{0}: {1} يوم"
+
+msgid "High performers"
+msgstr "أداء مرتفع"
+
+msgid "Reliable"
+msgstr "يُعتمد عليهم"
+
+msgid "Discipline weak"
+msgstr "انضباط ضعيف"
+
+msgid "Needs development"
+msgstr "يحتاج تطوير"
+
+msgid "Promote, reward and keep"
+msgstr "رقِّ وكافئ واحتفظ به"
+
+msgid "Reward; work on punctuality"
+msgstr "كافئ واعمل على الالتزام بالمواعيد"
+
+msgid "A firm talk about attendance"
+msgstr "حديث حازم عن الحضور"
+
+msgid "Develop toward higher performance"
+msgstr "طوّره نحو أداء أعلى"
+
+msgid "Keep developing"
+msgstr "استمر في التطوير"
+
+msgid "Attendance improvement plan"
+msgstr "خطة لتحسين الحضور"
+
+msgid "Training and a performance plan"
+msgstr "تدريب وخطة أداء"
+
+msgid "Performance improvement plan"
+msgstr "خطة لتحسين الأداء"
+
+msgid "Improvement plan, then review of continuation"
+msgstr "خطة تحسين، ثم مراجعة الاستمرار"
+
+msgid "Medium"
+msgstr "متوسط"
+
+msgid "Leavers"
+msgstr "غادروا"
+
+msgid "Under each name: performance · discipline. Click a name to open the employee's file."
+msgstr "تحت كل اسم: الأداء · الانضباط. اضغط على الاسم لفتح ملف الموظف."
+
+msgid "Early exit"
+msgstr "خروج مبكر"
+
+msgid "Grace"
+msgstr "سماح"
+
+msgid "Late Days"
+msgstr "أيام التأخير"
+
+msgid "Leave Types"
+msgstr "أنواع الإجازات"
+
+msgid "Monthly Hours Balance"
+msgstr "ميزان الساعات الشهري"
+
+msgid "Monthly hours balance"
+msgstr "ميزان الساعات الشهري"
+
+msgid "No working days in the last 12 months."
+msgstr "لا توجد أيام عمل في آخر 12 شهرًا."
+
+msgid "Official"
+msgstr "الرسمية"
+
+msgid "Official Hours"
+msgstr "الساعات الرسمية"
+
+msgid "Official hours"
+msgstr "الساعات الرسمية"
+
+msgid "Unexplained"
+msgstr "غير مفسَّر"
+
+msgid "Where the hours went"
+msgstr "أين ذهبت الساعات"
+
+msgid "Where the official hours went"
+msgstr "أين ذهبت الساعات الرسمية"
+
+msgid "Worked"
+msgstr "عمل فعلي"
+
+msgid "Worked (All)"
+msgstr "عمل فعلي (الكل)"
+
+msgid "approved"
+msgstr "معتمد"
+
+msgid "hours; click a heading to sort"
+msgstr "بالساعات؛ اضغط على العنوان للترتيب"
+
+msgid "within the shift"
+msgstr "داخل الشيفت"
+
+msgid "{0} days present without check-ins: counted as worked in full."
+msgstr "{0} يوم حضور بدون بصمات: تُحسب كأيام عمل كاملة."
+
+msgid "{0} requests"
+msgstr "{0} طلب"
+
+msgid "{0} working days"
+msgstr "{0} يوم عمل"
+
+msgid "{0} working days have no attendance, check-in or leave: counted as absent."
+msgstr "{0} يوم عمل بدون حضور أو بصمة أو إجازة: تُحسب غيابًا."
+
+msgid "{0} working days have no shift: counted at {1} hours a day, and lateness by the days marked late only."
+msgstr "{0} يوم عمل بدون شيفت: تُحسب {1} ساعات يوميًا، والتأخير بعدد الأيام المسجّل فيها تأخير فقط."
+
+msgid "Leave Hours"
+msgstr "إجازات"
