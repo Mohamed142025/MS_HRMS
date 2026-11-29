@@ -8,7 +8,13 @@ them, so its own translations (locale/) win; they are listed here only so that
 Nothing calls this module.
 """
 
-from frappe import N_
+try:
+	from frappe import N_
+except ImportError:  # Frappe before N_ (16.27): marks a string for translation only.
+
+	def N_(msg):
+		return msg
+
 
 LABELS = (
 	# Common words

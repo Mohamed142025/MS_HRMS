@@ -8,7 +8,13 @@ to be extracted into ms_hrms' own translations (locale/), which override Frappe 
 Nothing calls this module.
 """
 
-from frappe import N_
+try:
+	from frappe import N_
+except ImportError:  # Frappe before N_ (16.27): marks a string for translation only.
+
+	def N_(msg):
+		return msg
+
 
 LABELS = (
 	# Leave Application

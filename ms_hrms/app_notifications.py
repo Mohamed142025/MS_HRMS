@@ -24,7 +24,14 @@ from datetime import timedelta
 from html import unescape
 
 import frappe
-from frappe import N_, _
+from frappe import _
+try:
+	from frappe import N_
+except ImportError:  # Frappe before N_ (16.27): marks a string for translation only.
+
+	def N_(msg):
+		return msg
+
 from frappe.utils import add_days, cint, flt, fmt_money, get_datetime, getdate, now_datetime
 
 from hrms.utils.holiday_list import get_holiday_list_for_employee
@@ -149,7 +156,7 @@ def notify(to_user, message, doctype=None, name=None, from_user=None):
 			"to_user": to_user,
 			"message": message,
 			"reference_document_type": doctype,
-			"reference_document_name": name,
+			"reference_document_name": str(name) if name is not None else None,
 		}
 	)
 	doc.insert(ignore_permissions=True)

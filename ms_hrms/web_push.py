@@ -18,7 +18,14 @@ import re
 from html import unescape
 
 import frappe
-from frappe import N_, _
+from frappe import _
+try:
+	from frappe import N_
+except ImportError:  # Frappe before N_ (16.27): marks a string for translation only.
+
+	def N_(msg):
+		return msg
+
 from frappe.utils import now_datetime, strip_html
 from frappe.utils.password import get_decrypted_password, set_encrypted_password
 

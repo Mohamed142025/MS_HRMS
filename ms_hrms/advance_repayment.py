@@ -17,7 +17,14 @@ An installment is:
 import math
 
 import frappe
-from frappe import N_, _
+from frappe import _
+try:
+	from frappe import N_
+except ImportError:  # Frappe before N_ (16.27): marks a string for translation only.
+
+	def N_(msg):
+		return msg
+
 from frappe.query_builder import DocType
 from frappe.utils import add_months, cint, flt, fmt_money, get_first_day, getdate, today
 
