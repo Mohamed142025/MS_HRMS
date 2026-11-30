@@ -1145,11 +1145,11 @@ class OvertimeCalculation(Document):
 
         return getdate(self.to_date)
 
-    def validate_details_are_current(self):
+    def validate_details_are_current(self, for_update=False):
         """Nothing that decides the pay (requests, check-ins, employees, salaries, the
         policy) changed since the details were collected."""
 
-        rows, _paid = self.get_details(for_update=True)
+        rows, _paid = self.get_details(for_update)
 
         if get_rows_to_compare(rows) != get_rows_to_compare(
             self.overtime_details
@@ -2139,21 +2139,12 @@ class OvertimeCalculation(Document):
     # Create Additional Salaries - Internal
     # =========================================================================
 
-    def _create_additional_salaries(self):
-
-        self.check_permission(
-            "write"
-        )
-
-        # One at a time: a second click waits here, then finds it processed.
-        status = frappe.db.get_value(
-            "Overtime Calculation",
-            self.name,
-            "status",
-            for_update=True,
-        )
-
-        self.reload()
+    def validate_can_create_salaries(
+        self,
+        status,
+        for_update=False,
+    ):
+        """Checked for the summary, and again when the salaries are created."""
 
         if self.docstatus != 0:
 
@@ -2186,38 +2177,143 @@ class OvertimeCalculation(Document):
             }
         )
         self.validate()
-        self.validate_details_are_current()
+        self.validate_details_are_current(for_update)
+
+    def get_amounts_to_pay(self):
+        """Each employee's Additional Salary."""
+
+        amounts = {}
+
+        for row in self.overtime_details:
+
+            amount = flt(row.overtime_amount)
+
+            if row.employee and not row.processed and amount > 0:
+                amounts[row.employee] = amounts.get(row.employee, 0) + amount
+
+        return {
+            employee: round(amount, 2)
+            for employee, amount in amounts.items()
+        }
+
+    def get_salary_summary(self):
+        """What creating the salaries would do now, for HR to confirm: who is paid, and
+        each request that is not, under one reason. Only read: creating them checks it
+        all again."""
+
+        self.check_permission("write")
+        self.validate_can_create_salaries(self.status)
+
+        titles = get_issue_titles()
+        reasons = get_unpaid_reasons()
+        blocked = {}
+        unpaid = {}
+
+        for row in self.overtime_details:
+
+            issue_type = row.get("issue_type")
+
+            if issue_type in BLOCKING_ISSUES:
+                blocked.setdefault(issue_type, []).append(row)
+                continue
+
+            reason = get_unpaid_reason(row)
+
+            if reason:
+                unpaid.setdefault(reason, []).append(row)
+
+        # Nothing is created for anyone while something blocks it.
+        amounts = {} if blocked else self.get_amounts_to_pay()
+        pending = self.get_pending_requests()
+
+        return {
+            "employees": len(amounts),
+            "total": round(sum(amounts.values()), 2),
+            "currency": frappe.get_cached_value(
+                "Company",
+                self.company,
+                "default_currency",
+            ),
+            "blocked": [
+                {
+                    "title": titles[issue_type],
+                    "requests": get_summary_rows(blocked[issue_type]),
+                }
+                for issue_type in BLOCKING_ISSUES
+                if issue_type in blocked
+            ],
+            "unpaid": [
+                {
+                    "title": title,
+                    "requests": get_summary_rows(unpaid[reason]),
+                }
+                for reason, title in reasons.items()
+                if reason in unpaid
+            ],
+            "pending": [
+                {
+                    "request": request.name,
+                    "employee": request.employee_name or request.employee,
+                    "date": str(request.overtime_date),
+                    "from_time": str(request.from_time),
+                    "to_time": str(request.to_time),
+                    "submitted": request.docstatus == 1,
+                }
+                for request in pending
+            ],
+            "next_step": (
+                self.get_next_step()
+                if unpaid or pending
+                else None
+            ),
+        }
+
+    def get_next_step(self):
+        """How what is left is paid later: not by another calculation like this one,
+        which the duplicate check refuses."""
+
+        if self.apply_to == self.APPLY_EMPLOYEE:
+            return _(
+                "Resolve what you want to pay and Collect Overtime again before creating "
+                "the salary: another calculation cannot be made for this employee and "
+                "Payroll Period."
+            )
+
+        return _(
+            "Once resolved, what is left is paid by a calculation for each employee "
+            "(Apply To: Employee) in the same Payroll Period. What is paid now is not "
+            "paid again."
+        )
+
+    def _create_additional_salaries(self):
+
+        self.check_permission(
+            "write"
+        )
+
+        # One at a time: a second click waits here, then finds it processed.
+        status = frappe.db.get_value(
+            "Overtime Calculation",
+            self.name,
+            "status",
+            for_update=True,
+        )
+
+        self.reload()
+
+        self.validate_can_create_salaries(
+            status,
+            for_update=True,
+        )
         self.validate_no_blocking_issues()
 
         salary_component = (
             self.get_salary_component()
         )
 
-        grouped = {}
+        amounts = self.get_amounts_to_pay()
 
-        for row in self.overtime_details:
-
-            if row.processed:
-                continue
-
-            if not row.employee:
-                continue
-
-            amount = flt(
-                row.overtime_amount
-            )
-
-            if amount <= 0:
-                continue
-
-            grouped.setdefault(
-                row.employee,
-                0,
-            )
-
-            grouped[row.employee] += amount
-
-        if not grouped:
+        if not amounts:
 
             frappe.throw(
                 _("There is no overtime amount to pay.")
@@ -2229,7 +2325,7 @@ class OvertimeCalculation(Document):
         # Create Additional Salary
         # =====================================================================
 
-        for employee, amount in grouped.items():
+        for employee, amount in amounts.items():
 
             additional_salary = frappe.get_doc(
                 {
@@ -2237,10 +2333,7 @@ class OvertimeCalculation(Document):
                     "employee": employee,
                     "company": self.company,
                     "salary_component": salary_component,
-                    "amount": round(
-                        amount,
-                        2,
-                    ),
+                    "amount": amount,
                     "payroll_date": self.get_payroll_date(
                         employee
                     ),
@@ -2387,6 +2480,60 @@ def get_paid_requests(requests, for_update=False):
             values,
         )
     )
+
+
+def get_unpaid_reasons():
+    """Why a request that blocks nothing is not paid, in the order they are shown."""
+
+    return {
+        ISSUE_OVERLAP: _("Overlapping requests"),
+        ISSUE_SKIPPED: _("Employees skipped"),
+        "Minimum": _("Below the policy's minimum, or rounded down to zero"),
+        "No Hours": _("No actual hours"),
+        ISSUE_NOTE: _("With a note"),
+        "Multiplier": _("The policy's multiplier is zero"),
+        "Zero": _("The amount is less than 0.01"),
+    }
+
+
+def get_unpaid_reason(row):
+    """The row's one reason, or None when it is paid. What its issue says explains its
+    hours, so it comes first."""
+
+    if flt(row.overtime_amount) > 0:
+        return None
+
+    issue_type = row.get("issue_type")
+
+    if issue_type in (ISSUE_OVERLAP, ISSUE_SKIPPED, ISSUE_NOTE):
+        return issue_type
+
+    if flt(row.actual_hours) <= 0:
+        return "No Hours"
+
+    if flt(row.calculated_hours) <= 0:
+        return "Minimum"
+
+    if flt(row.multiplier) <= 0:
+        return "Multiplier"
+
+    return "Zero"
+
+
+def get_summary_rows(rows):
+
+    return [
+        {
+            "request": row.overtime_request,
+            "employee": row.employee_name or row.employee,
+            "date": str(row.overtime_date),
+            "from_time": str(row.from_time),
+            "to_time": str(row.to_time),
+            "hours": flt(row.actual_hours),
+            "issue": row.get("issue") or "",
+        }
+        for row in rows
+    ]
 
 
 def get_approved_requests(requests, for_update=False):
@@ -3221,6 +3368,16 @@ def get_additional_salaries(name):
 # =============================================================================
 # Create Additional Salaries - PUBLIC WHITELISTED METHOD
 # =============================================================================
+
+@frappe.whitelist(methods=["GET"])
+def get_salary_summary(name):
+    """A GET, so nothing is saved."""
+
+    return frappe.get_doc(
+        "Overtime Calculation",
+        name,
+    ).get_salary_summary()
+
 
 @frappe.whitelist()
 def create_additional_salaries(name):

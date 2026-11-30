@@ -8846,3 +8846,59 @@ msgstr "في انتظار الموافقة، فلم تُجمع ولن تُصرف
 #: ms_hrms/custom_hrms/doctype/overtime_calculation
 msgid "Submitted: it can no longer be approved or rejected"
 msgstr "مُرحّل (Submitted): لم يعد ممكناً اعتماده أو رفضه"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Resolve what you want to pay and Collect Overtime again before creating the salary: another calculation cannot be made for this employee and Payroll Period."
+msgstr "حلّ أسباب الطلبات التي تريد صرفها واجمع العمل الإضافي مرة أخرى قبل إنشاء الراتب: لا يمكن عمل حساب آخر لنفس الموظف ونفس فترة الرواتب."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Once resolved, what is left is paid by a calculation for each employee (Apply To: Employee) in the same Payroll Period. What is paid now is not paid again."
+msgstr "بعد حل السبب، تُصرف الطلبات المتبقية بحساب لكل موظف (تطبيق على: موظف) في نفس فترة الرواتب. وما يُصرف الآن لن يُصرف مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlapping requests"
+msgstr "طلبات متداخلة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Employees skipped"
+msgstr "موظفون تم تخطيهم"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Below the policy's minimum, or rounded down to zero"
+msgstr "أقل من الحد الأدنى في السياسة، أو قُرّبت إلى صفر"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "No actual hours"
+msgstr "لا توجد ساعات فعلية"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "With a note"
+msgstr "عليها ملاحظة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The policy's multiplier is zero"
+msgstr "المعامل في السياسة صفر"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The amount is less than 0.01"
+msgstr "المبلغ أقل من 0.01"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "No salaries can be created until these are corrected and Overtime is collected again."
+msgstr "لا يمكن إنشاء أي رواتب قبل تصحيح ما يلي وجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "{0} employees will be paid, {1} in total."
+msgstr "عدد الموظفين الذين سيُصرف لهم: {0}، بإجمالي {1}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Will Not Be Paid"
+msgstr "لن يتم صرفها"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Review Before Creating Salaries"
+msgstr "المراجعة قبل إنشاء الرواتب"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Confirm and Create Salaries"
+msgstr "تأكيد وإنشاء الرواتب"

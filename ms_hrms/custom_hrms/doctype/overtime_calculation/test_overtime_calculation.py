@@ -14,6 +14,7 @@ from ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation impor
 	get_overlaps_to_review,
 	get_paid_requests,
 	get_rows_to_compare,
+	get_salary_summary,
 	reject_overlapping_request,
 )
 from ms_hrms.request_approvers import decide
@@ -888,3 +889,167 @@ class UnitTestOvertimeDecision(OvertimeFlowTestCase):
 		frappe.db.set_value("Overtime Calculation", doc.name, "payroll_period", None)
 		message = self.assert_refused("already paid", self.calculate, self.employee)
 		self.assertIn(draft, message)
+
+
+class UnitTestOvertimeSummary(OvertimeFlowTestCase):
+	TABLES = (
+		"Overtime Calculation",
+		"Overtime Calculation Detail",
+		"Overtime Request",
+		"Additional Salary",
+		"Overtime Policy",
+		"Version",
+		"Comment",
+	)
+
+	def get_data(self):
+		return {
+			table: frappe.db.sql(f"select * from `tab{table}` order by name") for table in self.TABLES
+		}
+
+	def get_reasons(self, groups):
+		return {group["title"]: [row["request"] for row in group["requests"]] for group in groups}
+
+	def test_summary_is_what_is_created(self):
+		paid, other, overlapping = self.add_employee(), self.add_employee(base=4800), self.add_employee()
+		self.add_request(paid, "17:00:00", "19:00:00")
+		self.add_request(paid, "17:00:00", "17:40:00", NEXT_DAY)
+		self.add_request(other, "17:00:00", "19:00:00")
+		overlaps = [self.add_request(overlapping, "17:00:00", to_time) for to_time in ("19:00:00", "20:00:00")]
+		# The same employee, paid for another day.
+		self.add_request(overlapping, "17:00:00", "19:00:00", NEXT_DAY)
+		skipped = self.add_request(self.add_employee(status="Inactive"), "17:00:00", "19:00:00")
+		minimum = self.add_request(paid, "17:00:00", "17:20:00", "2026-11-01")
+		no_hours = self.add_request(paid, "17:00:00", "19:00:00", "2026-11-02", worked=False)
+		policy = frappe.get_doc("Overtime Policy", self.policy)
+		self.add(
+			"Overtime Policy Rule",
+			parent=policy.name,
+			parenttype="Overtime Policy",
+			parentfield="overtime_policy_rule",
+			overtime_type="Public Holiday",
+			enabled=1,
+			from_hour=0,
+			to_hour=24,
+			multiplier=0,
+		)
+		self.add(
+			"Overtime Policy Rule",
+			parent=policy.name,
+			parenttype="Overtime Policy",
+			parentfield="overtime_policy_rule",
+			overtime_type="Weekly Off",
+			enabled=1,
+			from_hour=0,
+			to_hour=24,
+			multiplier=2,
+		)
+		frappe.clear_document_cache("Overtime Policy", policy.name)
+		note = self.add_request(
+			paid, "17:00:00", "19:00:00", "2026-11-03", worked=False, overtime_type="Weekly Off"
+		)
+		holidays = patch.object(overtime_calculation, "is_holiday", return_value=True)
+		lists = patch.object(overtime_calculation, "get_holiday_list_for_employee", return_value="List")
+		with holidays, lists:
+			multiplier = self.add_request(
+				other, "17:00:00", "19:00:00", "2026-11-04", overtime_type="Public Holiday"
+			)
+			pending = [
+				self.add_request(paid, "17:00:00", "19:00:00", f"2026-11-0{5 + docstatus}",
+					status="Pending Approval", docstatus=docstatus)
+				for docstatus in (0, 1)
+			]  # fmt: skip
+			doc = self.calculate()
+
+			before = self.get_data()
+			summary = get_salary_summary(doc.name)
+			self.assertEqual(self.get_data(), before)
+
+			self.assertEqual(summary["blocked"], [])
+			reasons = self.get_reasons(summary["unpaid"])
+			self.assertCountEqual(reasons.pop("Overlapping requests"), overlaps)
+			self.assertEqual(
+				reasons,
+				{
+					"Employees skipped": [skipped],
+					"Below the policy's minimum, or rounded down to zero": [minimum],
+					"No actual hours": [no_hours],
+					"With a note": [note],
+					"The policy's multiplier is zero": [multiplier],
+				},
+			)
+			self.assertEqual(
+				[(row["request"], row["submitted"]) for row in summary["pending"]],
+				[(pending[0], False), (pending[1], True)],
+			)
+			self.assertIn("Apply To: Employee", summary["next_step"])
+
+			# Every request is either paid or under one reason.
+			unpaid = [name for names in self.get_reasons(summary["unpaid"]).values() for name in names]
+			self.assertEqual(len(unpaid), len(set(unpaid)))
+			created = self.create(doc)
+		self.assertEqual((summary["employees"], summary["total"]), (len(created), sum(created.values())))
+		self.assertEqual(created, {paid: 35 + 10.05, other: 70, overlapping: 35})
+		doc.reload()
+		self.assertEqual(
+			sorted(unpaid), sorted(row.overtime_request for row in doc.overtime_details if not row.processed)
+		)
+
+	def test_what_blocks_is_shown_with_nothing_to_pay(self):
+		self.add_request(self.add_employee(), "17:00:00", "19:00:00")
+		rate = self.add_request(self.add_employee(base=0), "17:00:00", "19:00:00")
+		policy = self.add_request(
+			self.add_employee(), "17:00:00", "19:00:00", overtime_type="Public Holiday"
+		)
+		doc = self.calculate()
+		summary = get_salary_summary(doc.name)
+		self.assertEqual((summary["employees"], summary["total"], summary["unpaid"]), (0, 0, []))
+		self.assertEqual([group["requests"][0]["request"] for group in summary["blocked"]], [rate, policy])
+		message = self.assert_refused(rate, self.create, doc)
+		self.assertIn(policy, message)
+
+	def test_an_employee_calculation_resolves_first(self):
+		employee = self.add_employee()
+		self.add_request(employee, "17:00:00", "19:00:00")
+		doc = self.calculate(employee)
+		self.assertIsNone(get_salary_summary(doc.name)["next_step"])
+		self.add_request(employee, "17:00:00", "19:00:00", NEXT_DAY, status="Pending Approval")
+		next_step = get_salary_summary(doc.name)["next_step"]
+		self.assertIn("before creating", next_step)
+		self.assertNotIn("Apply To", next_step)
+		self.create(doc)
+		self.assert_refused("already exists", self.calculate, employee)
+
+	def test_summary_checks_what_creating_does(self):
+		employee = self.add_employee()
+		self.add_request(employee, "17:00:00", "19:00:00")
+		doc = self.calculate(employee)
+		frappe.db.set_value("Salary Structure Assignment", self.assignment, "base", 4800)
+		self.assert_refused("Collect Overtime again", get_salary_summary, doc.name)
+		overtime_calculation.build_details(doc.name)
+		self.create(doc)
+		self.assert_refused("after calculation is completed", get_salary_summary, doc.name)
+
+	def test_summary_needs_write_permission(self):
+		employee = self.add_employee()
+		self.add_request(employee, "17:00:00", "19:00:00")
+		doc = self.calculate(employee)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user("Guest")
+		self.assertRaises(frappe.PermissionError, get_salary_summary, doc.name)
+
+	def test_what_is_left_is_paid_by_an_employee_calculation(self):
+		employee, other = self.add_employee(), self.add_employee()
+		self.add_request(other, "17:00:00", "19:00:00")
+		self.add_request(employee, "17:00:00", "19:00:00", NEXT_DAY)
+		kept, rejected = (self.add_request(employee, "17:00:00", "18:00:00") for _i in range(2))
+		doc = self.calculate()
+		self.assertEqual(self.create(doc), {employee: 35, other: 35})
+		self.assert_refused("already exists", self.calculate)
+
+		reject_overlapping_request(doc.name, rejected, "Twice")
+		left = self.calculate(employee)
+		self.assertEqual([row.overtime_request for row in left.overtime_details], [kept])
+		summary = get_salary_summary(left.name)
+		self.assertEqual((summary["employees"], summary["total"]), (1, 15))
+		self.assertEqual(self.create(left), {employee: 15})

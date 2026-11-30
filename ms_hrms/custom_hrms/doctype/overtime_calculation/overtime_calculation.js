@@ -1185,54 +1185,168 @@ frappe.ui.form.on("Overtime Calculation", {
 
     create_additional_salaries(frm) {
 
-        frappe.confirm(
-            __(
-                "Are you sure you want to create Additional Salary for each employee?"
-            ),
-            () => {
+        frappe.call({
 
-                frappe.call({
+            method:
+                "ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation.get_salary_summary",
 
-                    method:
-                        "ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation.create_additional_salaries",
+            type: "GET",
 
-                    args: {
-                        name: frm.doc.name
-                    },
+            args: {
+                name: frm.doc.name
+            },
 
-                    freeze: true,
+            freeze: true,
 
-                    freeze_message: __(
-                        "Creating Additional Salaries..."
-                    ),
+            callback: function (r) {
 
-                    callback: function (r) {
-
-                        if (
-                            r.message &&
-                            r.message.names &&
-                            r.message.names.length
-                        ) {
-
-                            frappe.show_alert({
-                                message: __(
-                                    "{0} Additional Salary documents created."
-                                ).replace(
-                                    "{0}",
-                                    r.message.names.length
-                                ),
-                                indicator: "green"
-                            });
-
-                        }
-
-                        if (r.message) {
-                            frm.reload_doc();
-                        }
-                    }
-                });
+                if (r.message) {
+                    frm.events.show_salary_summary(frm, r.message);
+                }
             }
+        });
+    },
+
+    show_salary_summary(frm, summary) {
+
+        const escape = value => frappe.utils.escape_html(String(value ?? ""));
+
+        const time = value => frappe.datetime.str_to_user(value, true);
+
+        const section = (title, requests, note) => `
+            <h5>${escape(title)} (${requests.length})</h5>
+            <ul>${requests.map(request => `
+                <li>
+                    ${escape(request.employee)} - ${escape(request.request)}:
+                    ${escape(frappe.datetime.str_to_user(request.date))},
+                    ${escape(time(request.from_time))} - ${escape(time(request.to_time))}
+                    ${note(request)}
+                </li>`
+            ).join("")}</ul>`;
+
+        const issue = request =>
+            request.issue ? `<br><small>${escape(request.issue)}</small>` : "";
+
+        const blocked = summary.blocked.length > 0;
+        const payable = !blocked && summary.employees > 0;
+        const parts = [];
+
+        if (blocked) {
+
+            parts.push(`
+                <div class="alert alert-danger">
+                    ${__("No salaries can be created until these are corrected and Overtime is collected again.")}
+                </div>`
+            );
+
+        } else {
+
+            parts.push(payable
+                ? `<p><b>${__("{0} employees will be paid, {1} in total.", [
+                    summary.employees,
+                    escape(format_currency(summary.total, summary.currency))
+                ])}</b></p>`
+                : `<p><b>${__("There is no overtime amount to pay.")}</b></p>`
+            );
+        }
+
+        summary.blocked.forEach(
+            group => parts.push(section(group.title, group.requests, issue))
         );
+
+        if (summary.unpaid.length) {
+            parts.push(`<h4>${__("Will Not Be Paid")}</h4>`);
+        }
+
+        summary.unpaid.forEach(
+            group => parts.push(section(group.title, group.requests, issue))
+        );
+
+        if (summary.pending.length) {
+
+            parts.push(section(
+                __("Awaiting approval, so not collected or paid:"),
+                summary.pending,
+                request => request.submitted
+                    ? `<br><small>${__("Submitted: it can no longer be approved or rejected")}</small>`
+                    : ""
+            ));
+        }
+
+        if (summary.next_step) {
+            parts.push(`<div class="alert alert-warning">${escape(summary.next_step)}</div>`);
+        }
+
+        const dialog = new frappe.ui.Dialog({
+
+            title: __("Review Before Creating Salaries"),
+            size: "large",
+
+            fields: [
+                {
+                    fieldname: "summary",
+                    fieldtype: "HTML",
+                    options: parts.join("")
+                }
+            ],
+
+            // Only when there is something to create
+            ...(payable
+                ? {
+                    primary_action_label: __("Confirm and Create Salaries"),
+                    primary_action() {
+                        dialog.hide();
+                        frm.events.confirm_additional_salaries(frm);
+                    }
+                }
+                : {})
+        });
+
+        dialog.show();
+    },
+
+    confirm_additional_salaries(frm) {
+
+        // The server checks everything again
+        frappe.call({
+
+            method:
+                "ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation.create_additional_salaries",
+
+            args: {
+                name: frm.doc.name
+            },
+
+            freeze: true,
+
+            freeze_message: __(
+                "Creating Additional Salaries..."
+            ),
+
+            callback: function (r) {
+
+                if (
+                    r.message &&
+                    r.message.names &&
+                    r.message.names.length
+                ) {
+
+                    frappe.show_alert({
+                        message: __(
+                            "{0} Additional Salary documents created."
+                        ).replace(
+                            "{0}",
+                            r.message.names.length
+                        ),
+                        indicator: "green"
+                    });
+                }
+
+                if (r.message) {
+                    frm.reload_doc();
+                }
+            }
+        });
     },
 
     // =========================================================================
