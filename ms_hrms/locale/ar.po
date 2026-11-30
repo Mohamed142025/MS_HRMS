@@ -8914,3 +8914,19 @@ msgstr "وقت الدخول من بصمات الموظف، وليس من سجل 
 #: ms_hrms/custom_hrms/services/attendance_penalty.py
 msgid "The check-out time is from Employee Checkins, not the Attendance."
 msgstr "وقت الخروج من بصمات الموظف، وليس من سجل الحضور."
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "They left before the period, so no penalties were calculated. Review them:"
+msgstr "تركوا العمل قبل الفترة، فلم تُحسب لهم جزاءات. راجعهم:"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "{0} ({1}) left on {2}"
+msgstr "{0} ({1}) ترك العمل في {2}"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "Attendance to Review"
+msgstr "حضور يحتاج مراجعة"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "They left before the period. Get Attendance again:"
+msgstr "تركوا العمل قبل الفترة. اضغط Get Attendance مرة أخرى:"

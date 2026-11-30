@@ -5,7 +5,7 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt, getdate, today
+from frappe.utils import escape_html, flt, formatdate, getdate, today
 
 from ms_hrms.custom_hrms.services.attendance_penalty import calculate_for_employee, get_applicable_policy
 
@@ -68,7 +68,10 @@ class AttendancePenaltyProcessing(Document):
 		if not employees:
 			frappe.throw(_("No employees matched the selected scope."))
 		self.set("details", [])
+		left = get_employees_who_left(employees, self.from_date)
 		for employee in employees:
+			if employee in left:
+				continue
 			policy = get_applicable_policy(employee, self.policy)
 			if not policy:
 				continue
@@ -86,7 +89,23 @@ class AttendancePenaltyProcessing(Document):
 					frappe.throw(_("Generated detail row is missing: {0}").format(", ".join(missing)))
 		self.calculate_totals()
 		self.status = "Calculated"
+		self.show_left_out(left)
 		return self.as_dict()
+
+	def show_left_out(self, left):
+		"""Who was not calculated, for HR to review."""
+		if left:
+			frappe.msgprint(
+				format_list(
+					_("They left before the period, so no penalties were calculated. Review them:"),
+					[
+						_("{0} ({1}) left on {2}").format(row.employee_name, row.name, formatdate(row.relieving_date))
+						for row in left.values()
+					],
+				),
+				title=_("Attendance to Review"),
+				indicator="orange",
+			)
 
 	def before_submit(self):
 		if self.status != "Calculated":
@@ -103,6 +122,7 @@ class AttendancePenaltyProcessing(Document):
 				frappe.throw(_("Detail row {0} is missing: {1}").format(row.idx, ", ".join(missing)))
 		if any(row.review_required and row.deduction_type == "Review Required" for row in self.details):
 			frappe.throw(_("Resolve all Review Required details before submitting."))
+		self.validate_employees_who_left()
 		validate_duplicate_attendance(self.details)
 
 	def on_submit(self):
@@ -117,6 +137,22 @@ class AttendancePenaltyProcessing(Document):
 					salary.cancel()
 		self.db_set("status", "Cancelled")
 
+	def validate_employees_who_left(self):
+		left = get_employees_who_left({row.employee for row in self.details}, self.from_date, for_update=True)
+		if left:
+			frappe.throw(
+				format_list(
+					_("They left before the period. Get Attendance again:"),
+					[f"{row.employee_name} ({row.name})" for row in left.values()],
+				)
+			)
+
+	def get_payroll_date(self, relieving_date):
+		"""The end of the period, or when the employee left if earlier."""
+		if relieving_date and getdate(relieving_date) < getdate(self.to_date):
+			return getdate(relieving_date)
+		return getdate(self.to_date)
+
 	def create_additional_salaries(self):
 		from ms_hrms.custom_hrms.services.attendance_penalty import ensure_salary_component
 
@@ -127,8 +163,18 @@ class AttendancePenaltyProcessing(Document):
 				continue
 			if frappe.db.exists("Additional Salary", {"ref_doctype": self.doctype, "ref_docname": self.name, "employee": employee, "docstatus": ["!=", 2]}):
 				frappe.throw(_("An Additional Salary already exists for {0} and this processing.").format(employee))
-			company = frappe.db.get_value("Employee", employee, "company")
-			values = {"doctype": "Additional Salary", "employee": employee, "salary_component": ensure_salary_component(component), "amount": amount, "payroll_date": self.posting_date, "company": company}
+			company, relieving_date = frappe.db.get_value("Employee", employee, ["company", "relieving_date"])
+			values = {
+				"doctype": "Additional Salary",
+				"employee": employee,
+				"salary_component": ensure_salary_component(component),
+				"amount": amount,
+				# In the salary slip of the period, whenever this is posted.
+				"payroll_date": self.get_payroll_date(relieving_date),
+				# Added to the other processings' of the same period, not in their place.
+				"overwrite_salary_structure_amount": 0,
+				"company": company,
+			}
 			meta = frappe.get_meta("Additional Salary")
 			if meta.has_field("ref_doctype"):
 				values.update({"ref_doctype": self.doctype, "ref_docname": self.name})
@@ -148,6 +194,26 @@ def get_processing_employees(processing):
 	if processing.apply_on == "Department":
 		filters["department"] = processing.department
 	return frappe.get_all("Employee", filters=filters, pluck="name")
+
+
+def get_employees_who_left(employees, from_date, for_update=False):
+	"""Those of these employees who left before this date: {employee: row}. Locked, all
+	of them are, in the same order every time, and stay so until the transaction ends."""
+	if not employees:
+		return {}
+	rows = frappe.db.sql(
+		f"""select name, employee_name, relieving_date from `tabEmployee`
+		where name in %(employees)s order by name {"for update" if for_update else ""}""",
+		{"employees": sorted(employees)},
+		as_dict=True,
+	)
+	return {
+		row.name: row for row in rows if row.relieving_date and getdate(row.relieving_date) < getdate(from_date)
+	}
+
+
+def format_list(title, lines):
+	return "{0}<ul>{1}</ul>".format(title, "".join(f"<li>{escape_html(line)}</li>" for line in lines))
 
 
 def validate_duplicate_attendance(details):
