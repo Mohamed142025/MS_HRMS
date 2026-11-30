@@ -14,6 +14,7 @@ from ms_hrms.custom_hrms.doctype.permission_policy.permission_policy import (
 )
 from ms_hrms.permission_attendance import get_shift_days
 from ms_hrms.permission_attendance import recalculate as recalculate_attendance
+from ms_hrms.request_duplicates import lock_employee
 
 
 # =============================================================================
@@ -1184,6 +1185,23 @@ class PermissionRequest(Document):
             return
 
         # ---------------------------------------------------------------------
+        # One at a time for the employee: the same request sent twice at
+        # once waits here, then finds the first (the search reads the
+        # requests as they are now). Not needed to decide a request.
+        # ---------------------------------------------------------------------
+
+        previous = self.get_doc_before_save()
+
+        for_update = (
+            not previous
+            or previous.status in IGNORED_OVERLAP_STATUSES
+            or self.has_checkin_relevant_fields_changed()
+        )
+
+        if for_update:
+            lock_employee(self.employee)
+
+        # ---------------------------------------------------------------------
         # Search for overlapping request.
         #
         # Existing From < Current To
@@ -1196,7 +1214,7 @@ class PermissionRequest(Document):
         # ---------------------------------------------------------------------
 
         overlapping_request = frappe.db.sql(
-            """
+            f"""
             SELECT
                 name,
                 from_time,
@@ -1227,6 +1245,7 @@ class PermissionRequest(Document):
                 from_time ASC
 
             LIMIT 1
+            {"FOR UPDATE" if for_update else ""}
             """,
             {
                 "employee": self.employee,

@@ -217,7 +217,7 @@
 					@click="formButton === 'Save' ? saveForm() : submitOrCancelForm()"
 					:variant="formButton === 'Cancel' ? 'subtle' : 'solid'"
 					:loading="
-						docList.insert.loading || documentResource?.setValue?.loading
+						isCreating || docList.insert.loading || documentResource?.setValue?.loading
 					"
 				>
 					{{ __(formButton) }}
@@ -547,6 +547,10 @@ async function uploadAllAttachments(documentType, documentName, attachments) {
 	isFileUploading.value = false
 }
 
+// From sending a new request until its page opens, its attachments uploaded: pressing
+// Save again meanwhile would make it twice.
+const isCreating = ref(false)
+
 // CRUD for doc
 const docList = createListResource({
 	doctype: props.doctype,
@@ -561,12 +565,14 @@ const docList = createListResource({
 			})
 			await uploadAllAttachments(data.doctype, data.name, fileAttachments.value)
 
-			router.replace({
+			await router.replace({
 				name: `${props.doctype.replace(/\s+/g, "")}DetailView`,
 				params: { id: data.name },
 			})
+			isCreating.value = false
 		},
 		onError() {
+			isCreating.value = false
 			toast({
 				title: __("Error"),
 				text: __("Error creating {0}", [__(props.doctype)]),
@@ -673,7 +679,8 @@ function isFieldReadOnly(field) {
 }
 
 function handleDocInsert() {
-	if (!validateMandatoryFields()) return
+	if (isCreating.value || !validateMandatoryFields()) return
+	isCreating.value = true
 	docList.insert.submit(formModel.value)
 }
 

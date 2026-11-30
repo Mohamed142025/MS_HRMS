@@ -32,6 +32,7 @@ after_migrate = [
 	"ms_hrms.custom_hrms.doctype.employee_evaluation.employee_evaluation.setup",
 	"ms_hrms.request_history.setup",
 	"ms_hrms.request_approvers.setup",
+	"ms_hrms.request_duplicates.setup",
 	"ms_hrms.attendance_watch.setup",
 	"ms_hrms.web_push.setup",
 	"ms_hrms.app_notifications.setup",
@@ -223,6 +224,7 @@ doc_events = {
 		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
 	},
 	"Attendance Request": {
+		"validate": "ms_hrms.request_duplicates.validate",
 		"after_insert": "ms_hrms.app_notifications.on_request_insert",
 		"on_submit": "ms_hrms.app_notifications.on_request_submit",
 		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
@@ -245,6 +247,8 @@ doc_events = {
 	"Leave Application": {
 		"before_cancel": "ms_hrms.penalty_guard.before_leave_cancel",
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
+		# The same request twice (request_duplicates); Shift and Attendance Requests too.
+		"validate": "ms_hrms.request_duplicates.validate",
 		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
 	},
 	"Expense Claim": {
@@ -253,6 +257,7 @@ doc_events = {
 	},
 	"Shift Request": {
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
+		"validate": "ms_hrms.request_duplicates.validate",
 		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
 	},
 	# The employee told their evaluation is ready (my_evaluations).

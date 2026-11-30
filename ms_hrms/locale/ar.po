@@ -8974,3 +8974,15 @@ msgstr "لم يتغيّر حضور {0} يوم {1}: جزاءاته في مستن�
 #: ms_hrms/custom_hrms/penalty_guard.py
 msgid "Approved Permission Request {0} changes the check-ins of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. It was not changed: cancel the processing first."
 msgstr "طلب الإذن المعتمد {0} يغيّر بصمات {1} يوم {2}، وحضوره {3} موجود في مستند الجزاءات المُرحّل {4}. لم يتغيّر الحضور: ألغِ مستند الجزاءات أولاً."
+
+#: ms_hrms/custom_hrms/request_duplicates.py
+msgid "{0} {1} already covers this time, from {2} to {3}."
+msgstr "يوجد {0} بالفعل لنفس الموعد: {1}، من {2} إلى {3}."
+
+#: ms_hrms/custom_hrms/request_duplicates.py
+msgid "no end date"
+msgstr "بدون تاريخ نهاية"
+
+#: ms_hrms/custom_hrms/request_duplicates.py
+msgid "Request Already Made"
+msgstr "الطلب موجود بالفعل"
