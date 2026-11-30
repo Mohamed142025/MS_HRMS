@@ -8762,3 +8762,75 @@ msgstr "بند الراتب {0} ليس له مبلغ في هيكل الراتب 
 #: ms_hrms/custom_hrms/doctype/overtime_calculation
 msgid "Rate"
 msgstr "سعر الساعة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Rejecting this request leaves {0} hours that no other approved request covers. Confirm it first."
+msgstr "رفض هذا الطلب يترك {0} ساعة لا يغطيها أي طلب معتمد آخر. أكّد ذلك أولاً."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The time left uncovered changed since you reviewed it. Review the requests again."
+msgstr "تغيّر الوقت غير المغطى بعد مراجعتك. راجع الطلبات مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The requests no longer overlap. Collect Overtime again."
+msgstr "الطلبات لم تعد متداخلة. اجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "I confirm that no approved request will cover this time."
+msgstr "أؤكد أن هذا الوقت لن يغطيه أي طلب معتمد."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Confirmation Needed"
+msgstr "التأكيد مطلوب"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Confirm the time that will be left uncovered first."
+msgstr "أكّد أولاً الوقت الذي سيبقى غير مغطى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Not in this calculation"
+msgstr "ليس في هذا الحساب"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Full"
+msgstr "كامل"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Partial"
+msgstr "جزئي"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Rejecting it leaves {0} requested hours that no other approved request covers:"
+msgstr "رفضه يترك {0} ساعة مطلوبة لا يغطيها أي طلب معتمد آخر:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "If they were worked, the employee makes a new request for this time only. After it is approved, Collect Overtime again."
+msgstr "إذا تم العمل فيها، يقدّم الموظف طلباً جديداً بهذا الوقت فقط. وبعد اعتماده، اجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The other approved requests cover all of its time."
+msgstr "الطلبات المعتمدة الأخرى تغطي كل وقته."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlapping Request"
+msgstr "الطلب المتداخل"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Its Time"
+msgstr "وقته"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlapping Time"
+msgstr "وقت التداخل"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Full: the other request covers all of this one. These are requested times, not hours confirmed by check-ins."
+msgstr "كامل: الطلب الآخر يغطي هذا الطلب كله. هذه أوقات مطلوبة، وليست ساعات مؤكدة بالبصمة."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This request is submitted, so it will be cancelled."
+msgstr "هذا الطلب مُرحّل (Submitted)، لذلك سيتم إلغاؤه."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This request is a draft, so its status will become Rejected."
+msgstr "هذا الطلب مسودة، لذلك ستصبح حالته مرفوض."

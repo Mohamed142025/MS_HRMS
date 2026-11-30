@@ -9,9 +9,12 @@ from frappe.tests import UnitTestCase
 from ms_hrms.custom_hrms.doctype.overtime_calculation import overtime_calculation
 from ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation import (
 	OvertimeCalculation,
+	get_overlap_reviews,
 	get_overlapping_requests,
+	get_overlaps_to_review,
 	get_paid_requests,
 	get_rows_to_compare,
+	reject_overlapping_request,
 )
 
 EMPLOYEE = "_Test Overtime Employee"
@@ -583,3 +586,171 @@ class UnitTestOvertimeRate(OvertimeFlowTestCase):
 		self.assertEqual(self.get_salaries(doc), {})
 		overtime_calculation.build_details(doc.name)
 		self.assertEqual(self.create(doc), {row.employee: 70})
+
+
+class UnitTestOvertimeOverlap(OvertimeFlowTestCase):
+	def setUp(self):
+		super().setUp()
+		self.employee = self.add_employee()
+
+	def get_reviews(self, *periods):
+		"""What rejecting each of these requests would leave, all of them being reviewed."""
+		names = [
+			self.add_request(self.employee, from_time, to_time, date, worked=False)
+			for from_time, to_time, date in (period if len(period) == 3 else (*period, DAY) for period in periods)
+		]
+		reviews = get_overlap_reviews([frappe.get_doc("Overtime Request", name) for name in names])
+		return [reviews.get(name) for name in names]
+
+	def get_parts(self, review):
+		return [(part["start"][11:16], part["end"][11:16]) for part in review["uncovered"]]
+
+	def test_same_time(self):
+		for review in self.get_reviews(("17:00:00", "19:00:00"), ("17:00:00", "19:00:00")):
+			self.assertTrue(review["overlaps"][0]["full"])
+			self.assertEqual((review["uncovered"], review["uncovered_hours"]), ([], 0))
+
+	def test_partial(self):
+		first, second = self.get_reviews(("17:00:00", "20:15:00"), ("19:15:00", "21:00:00"))
+		for review in (first, second):
+			overlap = review["overlaps"][0]
+			self.assertFalse(overlap["full"])
+			self.assertEqual(
+				overlap["overlap"], {"start": f"{DAY} 19:15:00", "end": f"{DAY} 20:15:00", "hours": 1}
+			)
+		self.assertEqual((self.get_parts(second), second["uncovered_hours"]), ([("20:15", "21:00")], 0.75))
+		self.assertEqual((self.get_parts(first), first["uncovered_hours"]), ([("17:00", "19:15")], 2.25))
+
+	def test_one_inside_another(self):
+		outer, inner = self.get_reviews(("17:00:00", "21:00:00"), ("18:00:00", "19:00:00"))
+		self.assertTrue(inner["overlaps"][0]["full"])
+		self.assertEqual(inner["uncovered"], [])
+		self.assertFalse(outer["overlaps"][0]["full"])
+		self.assertEqual(self.get_parts(outer), [("17:00", "18:00"), ("19:00", "21:00")])
+		self.assertEqual(outer["uncovered_hours"], 3)
+
+	def test_three_requests(self):
+		first, middle, last = self.get_reviews(
+			("17:00:00", "19:00:00"), ("18:00:00", "21:00:00"), ("20:00:00", "22:00:00")
+		)
+		self.assertEqual(self.get_parts(middle), [("19:00", "20:00")])
+		self.assertEqual(self.get_parts(first), [("17:00", "18:00")])
+		self.assertEqual(self.get_parts(last), [("21:00", "22:00")])
+		self.assertEqual([len(review["overlaps"]) for review in (first, middle, last)], [1, 2, 1])
+
+	def test_together_they_cover_it_but_none_does_alone(self):
+		review = self.get_reviews(("17:00:00", "21:00:00"), ("16:00:00", "19:00:00"), ("19:00:00", "22:00:00"))[0]
+		self.assertEqual([overlap["full"] for overlap in review["overlaps"]], [False, False])
+		self.assertEqual(review["uncovered"], [])
+
+	def test_past_midnight(self):
+		night, morning = self.get_reviews(("23:00:00", "02:00:00"), ("01:00:00", "03:00:00", NEXT_DAY))
+		self.assertEqual(
+			night["uncovered"], [{"start": f"{DAY} 23:00:00", "end": f"{NEXT_DAY} 01:00:00", "hours": 2}]
+		)
+		self.assertEqual(
+			morning["uncovered"], [{"start": f"{NEXT_DAY} 02:00:00", "end": f"{NEXT_DAY} 03:00:00", "hours": 1}]
+		)
+
+	def test_only_approved_requests_cover(self):
+		self.add_request(self.employee, "17:00:00", "21:00:00", status="Pending Approval", worked=False)
+		self.add_request(self.employee, "17:00:00", "21:00:00", status="Rejected", worked=False)
+		self.add_request(self.employee, "17:00:00", "21:00:00", docstatus=2, worked=False)
+		self.add_request(self.add_employee(), "17:00:00", "21:00:00", worked=False)
+		# One starting as the other ends does not overlap.
+		self.assertEqual(
+			self.get_reviews(("17:00:00", "19:00:00"), ("19:00:00", "20:00:00")), [None, None]
+		)
+
+	def test_overlap_outside_the_calculation(self):
+		# Past midnight on the period's last day, with a request of the next one.
+		inside = self.add_request(self.employee, "23:00:00", "01:00:00", "2026-11-25")
+		outside = self.add_request(self.employee, "00:30:00", "02:00:00", "2026-11-26")
+		doc = self.calculate(self.employee)
+		self.assertEqual([row.overtime_request for row in doc.overtime_details], [inside])
+		(review,) = get_overlaps_to_review(doc.name)
+		self.assertEqual((review["request"], review["docstatus"], review["uncovered_hours"]), (inside, 0, 1.5))
+		self.assertEqual(
+			[(other["request"], other["collected"]) for other in review["overlaps"]], [(outside, False)]
+		)
+
+	def test_rejecting_needs_the_confirmation(self):
+		kept = self.add_request(self.employee, "17:00:00", "20:15:00")
+		rejected = self.add_request(self.employee, "19:15:00", "21:00:00")
+		doc = self.calculate(self.employee)
+		review = next(row for row in get_overlaps_to_review(doc.name) if row["request"] == rejected)
+		seen = frappe.as_json([[part["start"], part["end"]] for part in review["uncovered"]])
+
+		def reject(**kwargs):
+			return reject_overlapping_request(doc.name, rejected, "Twice", **kwargs)
+
+		for kwargs in ({}, {"uncovered": seen}, {"uncovered": seen, "confirmed": "0"}):
+			self.assert_refused("Confirm it first", reject, **kwargs)
+		for uncovered in (None, "[]", frappe.as_json([[f"{DAY} 20:00:00", f"{DAY} 21:00:00"]])):
+			self.assert_refused("changed since", reject, uncovered=uncovered, confirmed=1)
+
+		# The other request is made shorter after the user looked.
+		frappe.db.set_value("Overtime Request", kept, "to_time", "20:00:00")
+		self.assert_refused("changed since", reject, uncovered=seen, confirmed=1)
+		# Or another now covers what they confirmed.
+		frappe.db.set_value("Overtime Request", kept, "to_time", "21:00:00")
+		self.assert_refused("changed since", reject, uncovered=seen, confirmed=1)
+		frappe.db.set_value("Overtime Request", kept, "to_time", "20:15:00")
+
+		self.assertEqual(frappe.db.get_value("Overtime Request", rejected, "status"), "Approved")
+		self.assertTrue(reject(uncovered=seen, confirmed="1"))
+		self.assertEqual(
+			frappe.db.get_value("Overtime Request", rejected, ["status", "docstatus"]), ("Rejected", 0)
+		)
+
+		# Its remaining time can be requested, and only that.
+		def request(from_time):
+			return frappe.get_doc(
+				{
+					"doctype": "Overtime Request",
+					"employee": self.employee,
+					"overtime_date": DAY,
+					"overtime_type": "Normal Working Day",
+					"from_time": from_time,
+					"to_time": "21:00:00",
+					"reason": "Test",
+				}
+			).insert(ignore_links=True, ignore_mandatory=True)
+
+		self.assert_refused("overlap", request, "20:14:00")
+		new = request("20:15:00")
+		self.assertEqual(new.status, "Pending Approval")
+		new.status = "Approved"
+		new.flags.ignore_links = new.flags.ignore_mandatory = True
+		new.save()
+		overtime_calculation.build_details(doc.name)
+		doc.reload()
+		self.assertEqual(
+			sorted((row.overtime_request, row.issue_type) for row in doc.overtime_details),
+			sorted([(kept, ""), (new.name, "")]),
+		)
+
+	def test_full_overlap_needs_no_confirmation_and_one_is_kept(self):
+		first = self.add_request(self.employee, "17:00:00", "19:00:00", docstatus=1)
+		second = self.add_request(self.employee, "17:00:00", "19:00:00", docstatus=1)
+		doc = self.calculate(self.employee)
+		self.assert_refused("Give the reason", reject_overlapping_request, doc.name, first, " ")
+		# It has nothing to confirm, so what is confirmed is out of date.
+		self.assert_refused(
+			"changed since", reject_overlapping_request, doc.name, first, "Twice",
+			uncovered=[[f"{DAY} 17:00:00", f"{DAY} 18:00:00"]], confirmed=1,
+		)  # fmt: skip
+		self.assertTrue(reject_overlapping_request(doc.name, first, "Twice"))
+		self.assertEqual(frappe.db.get_value("Overtime Request", first, "docstatus"), 2)
+		self.assert_refused("no longer overlaps", reject_overlapping_request, doc.name, second, "Twice")
+		self.assertEqual(get_overlaps_to_review(doc.name), [])
+		overtime_calculation.build_details(doc.name)
+		self.assertEqual(self.create(doc), {self.employee: 35})
+
+	def test_review_needs_write_permission(self):
+		self.add_request(self.employee, "17:00:00", "19:00:00")
+		doc = self.calculate(self.employee)
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user("Guest")
+		self.assertRaises(frappe.PermissionError, get_overlaps_to_review, doc.name)
+		self.assertRaises(frappe.PermissionError, reject_overlapping_request, doc.name, "R", "Twice")

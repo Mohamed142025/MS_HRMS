@@ -1241,26 +1241,83 @@ frappe.ui.form.on("Overtime Calculation", {
 
     review_overlaps(frm) {
 
-        const rows = frm.doc.overtime_details.filter(
-            row => row.issue_type === "Overlap"
+        frappe.call({
+            method:
+                "ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation.get_overlaps_to_review",
+
+            type: "GET",
+
+            args: {
+                name: frm.doc.name
+            },
+
+            freeze: true,
+
+            callback: function (r) {
+
+                if (!r.message || !r.message.length) {
+                    frappe.msgprint(
+                        __("The requests no longer overlap. Collect Overtime again.")
+                    );
+                    return;
+                }
+
+                frm.events.show_overlaps(frm, r.message);
+            }
+        });
+    },
+
+    show_overlaps(frm, reviews) {
+
+        const escape = value => frappe.utils.escape_html(String(value || ""));
+
+        // Date and time apart: together they would move to the user's time zone, and
+        // requests have none
+        const moment_of = value => {
+            const [date, time] = value.split(" ");
+            return `${frappe.datetime.str_to_user(date)} ${frappe.datetime.str_to_user(time, true)}`;
+        };
+
+        const period = part =>
+            `${moment_of(part.start)} - ${moment_of(part.end)}`
+            + ` (${__("{0} hours", [part.hours])})`;
+
+        const selected = () => reviews.find(
+            review => review.request === dialog.get_value("request")
         );
 
-        frappe.prompt(
-            [
+        const dialog = new frappe.ui.Dialog({
+            title: __("Review Overlapping Requests"),
+            size: "large",
+
+            fields: [
                 {
                     fieldname: "request",
                     fieldtype: "Select",
                     label: __("Request to Reject"),
                     reqd: 1,
-                    options: rows.map(row => ({
-                        value: row.overtime_request,
-                        label: [
-                            row.overtime_request,
-                            row.employee_name,
-                            frappe.datetime.str_to_user(row.overtime_date),
-                            `${row.from_time} - ${row.to_time}`
-                        ].join(" | ")
-                    }))
+                    options: [
+                        "",
+                        ...reviews.map(review => ({
+                            value: review.request,
+                            label: [
+                                review.employee_name || review.employee,
+                                review.request,
+                                period(review)
+                            ].map(escape).join(" | ")
+                        }))
+                    ],
+                    change: () => show()
+                },
+                {
+                    fieldname: "details",
+                    fieldtype: "HTML"
+                },
+                {
+                    fieldname: "confirmed",
+                    fieldtype: "Check",
+                    hidden: 1,
+                    label: __("I confirm that no approved request will cover this time.")
                 },
                 {
                     fieldname: "reason",
@@ -1269,7 +1326,25 @@ frappe.ui.form.on("Overtime Calculation", {
                     reqd: 1
                 }
             ],
-            values => {
+
+            primary_action_label: __("Reject Request"),
+
+            primary_action(values) {
+
+                const review = selected();
+
+                if (!review) {
+                    return;
+                }
+
+                if (review.uncovered.length && !values.confirmed) {
+                    frappe.msgprint({
+                        title: __("Confirmation Needed"),
+                        message: __("Confirm the time that will be left uncovered first."),
+                        indicator: "orange"
+                    });
+                    return;
+                }
 
                 frappe.call({
                     method:
@@ -1277,8 +1352,12 @@ frappe.ui.form.on("Overtime Calculation", {
 
                     args: {
                         name: frm.doc.name,
-                        request: values.request,
-                        reason: values.reason
+                        request: review.request,
+                        reason: values.reason,
+                        uncovered: JSON.stringify(
+                            review.uncovered.map(part => [part.start, part.end])
+                        ),
+                        confirmed: values.confirmed ? 1 : 0
                     },
 
                     freeze: true,
@@ -1286,6 +1365,7 @@ frappe.ui.form.on("Overtime Calculation", {
                     callback: function (r) {
 
                         if (r.message) {
+                            dialog.hide();
                             frappe.show_alert({
                                 message: __(
                                     "The request was rejected. Collect Overtime again."
@@ -1295,10 +1375,75 @@ frappe.ui.form.on("Overtime Calculation", {
                         }
                     }
                 });
-            },
-            __("Review Overlapping Requests"),
-            __("Reject Request")
-        );
+            }
+        });
+
+        const show = () => {
+
+            const review = selected();
+
+            // Confirmed for each request on its own
+            dialog.set_value("confirmed", 0);
+            dialog.set_df_property(
+                "confirmed",
+                "hidden",
+                review && review.uncovered.length ? 0 : 1
+            );
+
+            if (!review) {
+                dialog.get_field("details").$wrapper.html("");
+                return;
+            }
+
+            const rows = review.overlaps.map(other => `
+                <tr>
+                    <td>${escape(other.request)}${
+                        other.collected
+                            ? ""
+                            : `<br><small>${__("Not in this calculation")}</small>`
+                    }</td>
+                    <td>${escape(period(other))}</td>
+                    <td>${escape(period(other.overlap))}</td>
+                    <td>${other.full ? __("Full") : __("Partial")}</td>
+                </tr>`
+            ).join("");
+
+            const uncovered = review.uncovered.length
+                ? `<div class="alert alert-warning">
+                    <b>${__(
+                        "Rejecting it leaves {0} requested hours that no other approved request covers:",
+                        [review.uncovered_hours]
+                    )}</b>
+                    <ul>${review.uncovered.map(
+                        part => `<li>${escape(period(part))}</li>`
+                    ).join("")}</ul>
+                    ${__("If they were worked, the employee makes a new request for this time only. After it is approved, Collect Overtime again.")}
+                </div>`
+                : `<p>${__("The other approved requests cover all of its time.")}</p>`;
+
+            dialog.get_field("details").$wrapper.html(`
+                <table class="table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>${__("Overlapping Request")}</th>
+                            <th>${__("Its Time")}</th>
+                            <th>${__("Overlapping Time")}</th>
+                            <th>${__("Overlap")}</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+                <p class="text-muted small">${__("Full: the other request covers all of this one. These are requested times, not hours confirmed by check-ins.")}</p>
+                ${uncovered}
+                <p>${
+                    review.docstatus === 1
+                        ? __("This request is submitted, so it will be cancelled.")
+                        : __("This request is a draft, so its status will become Rejected.")
+                }</p>
+            `);
+        };
+
+        dialog.show();
     }
 
 });

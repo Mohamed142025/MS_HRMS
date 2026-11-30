@@ -7,6 +7,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import (
     add_days,
+    cint,
     escape_html,
     flt,
     formatdate,
@@ -2369,61 +2370,147 @@ def get_paid_requests(requests, for_update=False):
     )
 
 
-def get_overlapping_requests(requests):
-    """Those of these requests approved for the same hours as others of their employee's,
-    collected here or not, with the others' names."""
+def get_approved_requests(requests, for_update=False):
+    """The approved requests of these requests' employees around their dates, collected
+    here or not, with their periods: {employee: rows}. Locked, they are read as they are
+    now and stay so until the end."""
 
     if not requests:
         return {}
 
     dates = [getdate(request.overtime_date) for request in requests]
-    approved = frappe.get_all(
-        "Overtime Request",
-        filters={
-            "employee": ["in", list({request.employee for request in requests})],
-            "status": OvertimeCalculation.APPROVED_STATUS,
-            "docstatus": ["<", 2],
-            # A request can run past midnight.
-            "overtime_date": [
-                "between",
-                [add_days(min(dates), -1), add_days(max(dates), 1)],
-            ],
-        },
-        fields=["name", "employee", "overtime_date", "from_time", "to_time"],
-        order_by="name asc",
-        limit_page_length=0,
-    )
-
+    lock = "for update" if for_update else ""
     by_employee = {}
 
-    for row in approved:
-        if row.from_time is not None and row.to_time is not None:
-            row.period = get_request_period(row)
-            by_employee.setdefault(row.employee, []).append(row)
+    for row in frappe.db.sql(
+        f"""select name, employee, overtime_date, from_time, to_time, docstatus
+        from `tabOvertime Request`
+        where employee in %(employees)s and status = %(status)s and docstatus < 2
+        and from_time is not null and to_time is not null
+        and overtime_date between %(from_date)s and %(to_date)s
+        order by name {lock}""",
+        {
+            "employees": sorted({request.employee for request in requests}),
+            "status": OvertimeCalculation.APPROVED_STATUS,
+            # A request can run past midnight.
+            "from_date": add_days(min(dates), -1),
+            "to_date": add_days(max(dates), 1),
+        },
+        as_dict=True,
+    ):
+        row.period = get_request_period(row)
+        by_employee.setdefault(row.employee, []).append(row)
 
-    periods = {
-        row.name: row.period
-        for rows in by_employee.values()
-        for row in rows
+    return by_employee
+
+
+def get_overlapping_requests(requests):
+    """Those of these requests approved for the same hours as others of their employee's,
+    with the others' names."""
+
+    return {
+        name: [other["request"] for other in review["overlaps"]]
+        for name, review in get_overlap_reviews(requests).items()
     }
-    overlaps = {}
+
+
+def get_overlap_reviews(requests, for_update=False):
+    """Those of these requests that overlap others, with each overlap and what rejecting
+    the request would leave uncovered: its time that no other approved request covers.
+    This is requested time, not hours worked. An overlap is full when the other request
+    covers all of this one."""
+
+    approved = get_approved_requests(requests, for_update)
+    reviews = {}
 
     for request in requests:
 
-        if request.name not in periods:
+        rows = approved.get(request.employee, [])
+        period = next(
+            (row.period for row in rows if row.name == request.name),
+            None,
+        )
+
+        if not period:
             continue
 
         others = [
-            row.name
-            for row in by_employee[request.employee]
+            row
+            for row in rows
             if row.name != request.name
-            and periods_overlap(periods[request.name], row.period)
+            and periods_overlap(period, row.period)
         ]
 
-        if others:
-            overlaps[request.name] = others
+        if not others:
+            continue
 
-    return overlaps
+        overlaps = []
+
+        for row in others:
+            shared = (
+                max(period[0], row.period[0]),
+                min(period[1], row.period[1]),
+            )
+            overlaps.append(
+                {
+                    "request": row.name,
+                    **format_period(row.period),
+                    "overlap": format_period(shared),
+                    "full": shared == period,
+                }
+            )
+
+        uncovered = [
+            format_period(part)
+            for part in subtract_periods(
+                period,
+                [row.period for row in others],
+            )
+        ]
+
+        reviews[request.name] = {
+            **format_period(period),
+            "overlaps": overlaps,
+            "uncovered": uncovered,
+            "uncovered_hours": round(
+                sum(part["hours"] for part in uncovered),
+                2,
+            ),
+        }
+
+    return reviews
+
+
+def subtract_periods(period, others):
+    """The parts of the period that none of the others covers."""
+
+    start, end = period
+    parts = []
+
+    for other_start, other_end in sorted(others):
+
+        if other_start > start:
+            parts.append((start, min(other_start, end)))
+
+        start = max(start, other_end)
+
+        if start >= end:
+            return parts
+
+    parts.append((start, end))
+
+    return parts
+
+
+def format_period(period):
+
+    start, end = period
+
+    return {
+        "start": start.strftime("%Y-%m-%d %H:%M:%S"),
+        "end": end.strftime("%Y-%m-%d %H:%M:%S"),
+        "hours": round((end - start).total_seconds() / 3600, 2),
+    }
 
 
 def get_rows_to_compare(rows):
@@ -2528,12 +2615,72 @@ def show_issues(rows, paid):
 # =============================================================================
 
 
+@frappe.whitelist(methods=["GET"])
+def get_overlaps_to_review(name):
+    """The requests this calculation holds that still overlap others, for HR to choose
+    the one to reject (get_overlap_reviews)."""
+
+    doc = frappe.get_doc("Overtime Calculation", name)
+    doc.check_permission("write")
+
+    held = [
+        row.overtime_request
+        for row in doc.overtime_details
+        if row.get("issue_type") == ISSUE_OVERLAP
+    ]
+
+    if not held:
+        return []
+
+    requests = frappe.get_all(
+        "Overtime Request",
+        filters={"name": ["in", held]},
+        fields=[
+            "name",
+            "employee",
+            "employee_name",
+            "overtime_date",
+            "docstatus",
+        ],
+        order_by="employee_name asc, overtime_date asc, from_time asc",
+        limit_page_length=0,
+    )
+    reviews = get_overlap_reviews(requests)
+    collected = {row.overtime_request for row in doc.overtime_details}
+
+    for review in reviews.values():
+        for other in review["overlaps"]:
+            other["collected"] = other["request"] in collected
+
+    return [
+        {
+            "request": request.name,
+            "employee": request.employee,
+            "employee_name": request.employee_name,
+            "docstatus": request.docstatus,
+            **reviews[request.name],
+        }
+        for request in requests
+        if request.name in reviews
+    ]
+
+
 @frappe.whitelist(methods=["POST"])
-def reject_overlapping_request(name, request, reason):
+def reject_overlapping_request(
+    name,
+    request,
+    reason,
+    uncovered=None,
+    confirmed=0,
+):
     """HR's review of requests approved for the same hours: reject the wrong one, which
     its approver no longer can. Only a request this calculation holds for an overlap
     that is still there, and not paid; a submitted one is cancelled. Collecting again
-    then pays the other."""
+    then pays the other.
+
+    When this leaves time that no other approved request covers, the user confirms it:
+    uncovered is the [start, end] of each part they saw, which must still be so. The
+    employee then requests that time themselves."""
 
     doc = frappe.get_doc("Overtime Calculation", name)
     doc.check_permission("write")
@@ -2550,7 +2697,8 @@ def reject_overlapping_request(name, request, reason):
     ):
         frappe.throw(_("This request is not held for an overlap in this calculation."))
 
-    # Both of an overlap could otherwise be rejected at once, by two users.
+    # Both of an overlap could otherwise be rejected at once, by two users: the second
+    # waits here, and reads the requests as they are by then (for update).
     employee = frappe.db.get_value("Overtime Request", request, "employee")
     frappe.db.get_value("Employee", employee, "name", for_update=True)
 
@@ -2560,17 +2708,41 @@ def reject_overlapping_request(name, request, reason):
         for_update=True,
     )
 
-    if (
-        overtime_request.status != OvertimeCalculation.APPROVED_STATUS
-        or overtime_request.docstatus == 2
-        or not get_overlapping_requests([overtime_request])
-    ):
+    review = get_overlap_reviews(
+        [overtime_request],
+        for_update=True,
+    ).get(request)
+
+    if not review:
         frappe.throw(
             _("This request no longer overlaps another. Collect Overtime again.")
         )
 
     if get_paid_requests([request], for_update=True):
         frappe.throw(_("This request was already paid."))
+
+    parts = [
+        [part["start"], part["end"]]
+        for part in review["uncovered"]
+    ]
+
+    if parts and not cint(confirmed):
+        frappe.throw(
+            _(
+                "Rejecting this request leaves {0} hours that no other approved "
+                "request covers. Confirm it first."
+            ).format(
+                review["uncovered_hours"]
+            )
+        )
+
+    if parts != (frappe.parse_json(uncovered) or []):
+        frappe.throw(
+            _(
+                "The time left uncovered changed since you reviewed it. "
+                "Review the requests again."
+            )
+        )
 
     overtime_request.flags.ignore_permissions = True
 
