@@ -1,12 +1,11 @@
 # Copyright (c) 2026, Mohamed Sayed and Contributors
 # See license.txt
 
-from datetime import datetime
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import UnitTestCase
-from frappe.utils import add_days, get_datetime, getdate
+from frappe.utils import getdate
 
 from ms_hrms.custom_hrms.doctype.attendance_penalty_processing import attendance_penalty_processing
 from ms_hrms.custom_hrms.services.attendance_penalty import calculate_for_employee, get_attendance_rows
@@ -359,3 +358,275 @@ class UnitTestPenaltyPayroll(AttendancePenaltyTestCase):
 		self.assert_refused(employee, self.submit, doc)
 		self.assertEqual(self.get_salaries(doc), [])
 
+
+class UnitTestPenaltyDuplicates(AttendancePenaltyTestCase):
+	def get_days(self, doc):
+		return [(row.employee, str(row.attendance_date)) for row in doc.details]
+
+	def add_old_processing(self, employee, day=DAY, **values):
+		"""As submitted before the details kept the attendance's name."""
+		return self.add(
+			"Attendance Penalty Processing",
+			payroll_period=self.period,
+			from_date=FROM,
+			to_date=TO,
+			status="Submitted",
+			docstatus=1,
+			details=[
+				{
+					"employee": employee,
+					"attendance_date": day,
+					"payroll_period": self.period,
+					"penalty_type": "Late Entry",
+					"policy": self.policy,
+					"occurrence_number": 1,
+					"deduction_type": "Hour",
+					"parenttype": "Attendance Penalty Processing",
+					"parentfield": "details",
+					**values,
+				}
+			],
+		)
+
+	def test_details_keep_the_attendance(self):
+		employee = self.add_employee()
+		names = [self.add_attendance(employee, day) for day in (DAY, DAY_2)]
+		doc = self.submit(self.make_processing(employee))
+		self.assertEqual(
+			frappe.get_all("Attendance Penalty Detail", {"parent": doc.name}, pluck="attendance", order_by="idx"),
+			names,
+		)
+		other = self.make_processing(employee=self.add_employee(), save=False)
+		other.append("details", {**doc.details[0].as_dict(), "name": None, "attendance": None})
+		self.assert_refused("attendance", other.before_submit)
+
+	def test_days_already_submitted_are_left_out(self):
+		employee, other = self.add_employee(), self.add_employee()
+		self.add_attendance(employee)
+		first = self.submit(self.make_processing(employee))
+		self.add_attendance(employee, DAY_2)
+		self.add_attendance(other)
+		frappe.local.message_log = []
+		doc = self.make_processing()
+		self.assertEqual(sorted(self.get_days(doc)), sorted([(employee, DAY_2), (other, DAY)]))
+		message = str(frappe.local.message_log)
+		for text in (employee, frappe.utils.formatdate(DAY), first.name):
+			self.assertIn(text, message)
+		self.assertNotIn(other, message)
+		self.submit(doc)
+		self.assertEqual(sum(row.amount for row in self.get_salaries(doc)), 20)
+
+	def test_attendance_marked_again_is_not_penalized_twice(self):
+		employee = self.add_employee()
+		old = self.add_attendance(employee)
+		self.submit(self.make_processing(employee))
+		draft = self.make_processing(self.add_employee(), save=False)
+		# However it was cancelled.
+		frappe.db.set_value("Attendance", old, "docstatus", 2)
+		new = self.add_attendance(employee, in_time="11:00:00")
+		self.assertEqual(self.make_processing(employee, save=False).details, [])
+		for fieldname, value in calculate_for_employee(
+			employee, FROM, TO, frappe.get_doc("Attendance Penalty Policy", self.policy), self.period
+		)[0].items():
+			draft.details or draft.append("details", {})
+			draft.details[0].set(fieldname, value)
+		self.assertEqual(draft.details[0].attendance, new)
+		draft.insert()
+		self.assert_refused("already in a submitted processing", self.submit, draft)
+
+	def test_old_details_without_attendance(self):
+		employee, other = self.add_employee(), self.add_employee()
+		drafts = {}
+		for name, day in ((employee, DAY), (employee, DAY_2), (other, DAY)):
+			self.add_attendance(name, day)
+		for key, keep in (("same", (employee, DAY)), ("day", (employee, DAY_2)), ("employee", (other, DAY))):
+			drafts[key] = self.make_processing(save=False)
+			drafts[key].details = [
+				row for row in drafts[key].details if (row.employee, str(row.attendance_date)) == keep
+			]
+			drafts[key].insert()
+		old = self.add_old_processing(employee)
+		self.assert_refused([old, employee, frappe.utils.formatdate(DAY)], self.submit, drafts["same"])
+		self.submit(drafts["day"])
+		self.submit(drafts["employee"])
+
+	def test_a_cancelled_processing_does_not_count(self):
+		employee = self.add_employee()
+		self.add_attendance(employee, in_time="10:00:00", out_time="16:00:00")
+		doc = self.submit(self.make_processing(employee))
+		# Late and early on the same day, in the same processing.
+		self.assertEqual([row.penalty_type for row in doc.details], ["Late Entry", "Early Exit"])
+		self.assertEqual(self.get_salaries(doc)[0].amount, 20)
+		doc = frappe.get_doc(doc.doctype, doc.name)
+		doc.cancel()
+		self.assertEqual(self.get_salaries(doc), [])
+		again = self.submit(self.make_processing(employee))
+		self.assertEqual([row.occurrence_number for row in again.details], [1, 2])
+
+		# Also when its details were not cancelled with it.
+		other = self.add_employee()
+		self.add_attendance(other)
+		frappe.db.set_value("Attendance Penalty Processing", self.add_old_processing(other), "docstatus", 2)
+		self.assertEqual(self.get_days(self.make_processing(other)), [(other, DAY)])
+
+	def test_nothing_new(self):
+		employee = self.add_employee()
+		self.add_attendance(employee)
+		draft = self.make_processing(employee)
+		first = self.submit(self.make_processing(employee))
+		frappe.local.message_log = []
+		draft.get_attendance()
+		self.assertIn("There are no new penalties", str(frappe.local.message_log))
+		self.assertIn(first.name, str(frappe.local.message_log))
+		self.assertEqual((draft.details, draft.status, draft.grand_total), ([], "Draft", 0))
+		draft.save()
+		self.assertEqual(frappe.db.count("Attendance Penalty Detail", {"parent": draft.name}), 0)
+		self.assert_refused("Get Attendance", self.submit, draft)
+
+	def test_two_collected_before_either_is_submitted(self):
+		employee = self.add_employee()
+		self.add_attendance(employee)
+		first, second = self.make_processing(employee), self.make_processing()
+		self.submit(first)
+		self.assert_refused([first.name, employee], self.submit, second)
+		self.assertEqual(self.get_salaries(second), [])
+		self.assertEqual(frappe.db.get_value(second.doctype, second.name, ["docstatus", "status"]), (0, "Calculated"))
+
+	def test_occurrences_continue_and_count_once(self):
+		employee = self.add_employee()
+		policy = self.add_policy(allowed_grace_occurrences=1)
+		self.add_attendance(employee)
+		self.add_attendance(employee, DAY_2, in_time="09:10:00")
+		self.submit(self.make_processing(employee, policy=policy))
+		# The same day again, as older processings could have it.
+		self.add_old_processing(employee, policy=policy)
+		self.add_attendance(employee, DAY_3)
+		self.add_attendance(employee, "2026-11-04", in_time="09:10:00")
+		doc = self.make_processing(employee, policy=policy)
+		# One occurrence so far; the time within grace was used, so the second is one too.
+		self.assertEqual(
+			[(str(row.attendance_date), row.occurrence_number) for row in doc.details],
+			[(DAY_3, 2), ("2026-11-04", 3)],
+		)
+
+
+class UnitTestPenaltyIsCurrent(AttendancePenaltyTestCase):
+	def assert_changed(self, doc, employee):
+		self.assert_refused(
+			["Get Attendance again", employee, frappe.utils.formatdate(DAY)], self.submit, frappe.get_doc(doc.doctype, doc.name)
+		)
+		self.assertEqual(self.get_salaries(doc), [])
+
+	def test_unchanged(self):
+		employee = self.add_employee()
+		self.add_attendance(employee, in_time="10:00:00.654321", out_time=None)
+		self.add_attendance(employee, DAY_2, in_time=None)
+		self.add_checkin(employee, "IN", "10:00:00", DAY_2)
+		doc = self.make_processing(employee)
+		# As the form saves it, without fractions of a second.
+		frappe.db.set_value("Attendance Penalty Detail", doc.details[0].name, "checkin_time", f"{DAY} 10:00:00")
+		self.submit(frappe.get_doc(doc.doctype, doc.name))
+
+	def test_attendance_changed(self):
+		for values in (
+			{"docstatus": 2},
+			{"docstatus": 0},
+			{"status": "Absent"},
+			{"status": "On Leave"},
+			{"in_time": f"{DAY} 09:30:00"},
+			{"out_time": f"{DAY} 16:59:00"},
+			{"in_time": None},
+			{"attendance_date": DAY_2},
+			{"shift": "other"},
+		):
+			employee = self.add_employee()
+			name = self.add_attendance(employee)
+			doc = self.make_processing(employee)
+			if "shift" in values:
+				# Other times, or only another name.
+				values = {"shift": self.add_shift("09:00:00", "17:00:00")}
+			frappe.db.set_value("Attendance", name, values)
+			with self.subTest(values):
+				self.assert_changed(doc, employee)
+
+	def test_attendance_deleted(self):
+		employee = self.add_employee()
+		name = self.add_attendance(employee)
+		doc = self.make_processing(employee)
+		frappe.db.delete("Attendance", name)
+		self.assert_changed(doc, employee)
+
+	def test_shift_times_changed(self):
+		employee = self.add_employee()
+		self.add_attendance(employee)
+		doc = self.make_processing(employee)
+		frappe.db.set_value("Shift Type", self.shift, "start_time", "09:30:00")
+		frappe.clear_document_cache("Shift Type", self.shift)
+		self.assert_changed(doc, employee)
+
+	def test_default_shift_changed(self):
+		employee = self.add_employee()
+		self.add_attendance(employee, shift=None)
+		doc = self.make_processing(employee)
+		frappe.db.set_value("Employee", employee, "default_shift", self.add_shift("08:00:00", "16:00:00"))
+		self.assert_changed(doc, employee)
+
+	def test_checkin_used_changed(self):
+		for change in ("time", "deleted", "earlier"):
+			employee = self.add_employee()
+			self.add_attendance(employee, in_time=None)
+			checkin = self.add_checkin(employee, "IN", "10:00:00")
+			doc = self.make_processing(employee)
+			if change == "time":
+				frappe.db.set_value("Employee Checkin", checkin, "time", f"{DAY} 10:30:00")
+			elif change == "deleted":
+				frappe.db.delete("Employee Checkin", checkin)
+			else:
+				self.add_checkin(employee, "IN", "09:20:00")
+			with self.subTest(change):
+				self.assert_changed(doc, employee)
+
+	def test_checkins_not_used_may_change(self):
+		employee = self.add_employee()
+		self.add_attendance(employee)
+		doc = self.make_processing(employee)
+		self.add_checkin(employee, "IN", "09:20:00")
+		self.submit(doc)
+
+	def test_details_with_no_amount_are_checked_too(self):
+		for in_time, rule in (("09:10:00", None), ("10:00:00", "No Deduction")):
+			employee = self.add_employee()
+			name = self.add_attendance(employee, in_time=in_time)
+			doc = self.make_processing(employee)
+			if rule:
+				doc.details[0].update({"deduction_type": rule, "deduction_amount": 0})
+				doc.save()
+			self.assertEqual(doc.grand_total, 0)
+			frappe.db.set_value("Attendance", name, "in_time", f"{DAY} 09:20:00")
+			self.assert_changed(doc, employee)
+
+	def test_hr_may_change_the_deduction(self):
+		employee = self.add_employee()
+		self.add_attendance(employee)
+		doc = self.make_processing(employee)
+		doc.details[0].deduction_amount = 4
+		doc.save()
+		self.assertEqual(self.get_salaries(self.submit(doc))[0].amount, 4)
+
+		other = self.add_employee()
+		self.add_attendance(other)
+		doc = self.make_processing(other, policy=self.add_policy(entry_rules=[]))
+		self.assertEqual(doc.details[0].deduction_type, "Review Required")
+		self.assert_refused("Review Required", self.submit, doc)
+		doc = frappe.get_doc(doc.doctype, doc.name)
+		doc.details[0].update({"deduction_type": "Half Day", "deduction_amount": 40})
+		doc.save()
+		self.assertEqual(self.get_salaries(self.submit(doc))[0].amount, 40)
+
+	def test_period_changed(self):
+		employee = self.add_employee()
+		self.add_attendance(employee)
+		doc = self.make_processing(employee)
+		doc.to_date = "2026-11-30"
+		doc.save()
+		self.assert_refused("The period is not the one", self.submit, doc)

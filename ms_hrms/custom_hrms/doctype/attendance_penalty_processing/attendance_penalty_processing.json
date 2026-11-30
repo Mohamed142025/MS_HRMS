@@ -141,8 +141,7 @@
             "fieldname": "details",
             "fieldtype": "Table",
             "label": "Details",
-            "options": "Attendance Penalty Detail",
-            "reqd": 1
+            "options": "Attendance Penalty Detail"
         }
     ],
     "is_submittable": 1,

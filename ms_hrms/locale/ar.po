@@ -8930,3 +8930,31 @@ msgstr "حضور يحتاج مراجعة"
 #: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
 msgid "They left before the period. Get Attendance again:"
 msgstr "تركوا العمل قبل الفترة. اضغط Get Attendance مرة أخرى:"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "These days are already in a submitted processing, so they were left out:"
+msgstr "هذه الأيام موجودة في مستند جزاءات مُرحّل (Submitted)، فلم تُحسب:"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "There are no new penalties. These days are already in a submitted processing:"
+msgstr "لا توجد جزاءات جديدة. هذه الأيام موجودة في مستند جزاءات مُرحّل (Submitted):"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "The period is not the one the attendance was read for. Get Attendance again."
+msgstr "الفترة مختلفة عن الفترة التي تمت قراءة الحضور لها. اضغط Get Attendance مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "The attendance of these days changed since it was read. Get Attendance again:"
+msgstr "تغيّر حضور هذه الأيام بعد قراءته. اضغط Get Attendance مرة أخرى:"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "Attendance Changed"
+msgstr "تغيّر الحضور"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "These days are already in a submitted processing. Get Attendance again to leave them out, or cancel that processing first:"
+msgstr "هذه الأيام موجودة في مستند جزاءات مُرحّل (Submitted). اضغط Get Attendance مرة أخرى لاستبعادها، أو ألغِ ذلك المستند أولاً:"
+
+#: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
+msgid "Already Processed"
+msgstr "تم حسابها من قبل"

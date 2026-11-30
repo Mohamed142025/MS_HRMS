@@ -64,9 +64,10 @@ def get_existing_occurrences(employee, policy, payroll_period, attendance_date):
 	period_start = get_period_start(attendance_date, policy.reset_period)
 	period_end = get_period_end(attendance_date, policy.reset_period)
 	period_filter = "d.payroll_period = %(payroll_period)s" if payroll_period else "d.attendance_date between %(period_start)s and %(period_end)s"
-	rows = frappe.db.sql(
+	# A day counts once for each penalty, also where older processings have it twice.
+	return frappe.db.sql(
 		f"""
-		select d.name
+		select count(distinct d.attendance_date, d.penalty_type)
 		from `tabAttendance Penalty Detail` d
 		join `tabAttendance Penalty Processing` p on p.name = d.parent
 		where p.docstatus = 1
@@ -76,9 +77,7 @@ def get_existing_occurrences(employee, policy, payroll_period, attendance_date):
 			and d.occurrence_number > 0
 		""",
 		{"employee": employee, "policy": policy.name, "payroll_period": payroll_period, "period_start": period_start, "period_end": period_end},
-		as_dict=True,
-	)
-	return len(rows)
+	)[0][0]
 
 
 def get_existing_grace_occurrences(employee, policy, payroll_period, attendance_date):
@@ -87,7 +86,7 @@ def get_existing_grace_occurrences(employee, policy, payroll_period, attendance_
 	period_filter = "d.payroll_period = %(payroll_period)s" if payroll_period else "d.attendance_date between %(period_start)s and %(period_end)s"
 	return frappe.db.sql(
 		f"""
-		select count(d.name)
+		select count(distinct d.attendance_date, d.penalty_type)
 		from `tabAttendance Penalty Detail` d
 		join `tabAttendance Penalty Processing` p on p.name = d.parent
 		where p.docstatus = 1
@@ -130,10 +129,47 @@ def tier_minutes(policy, actual_minutes, counted_minutes):
 	return actual_minutes if cint(getattr(policy, "tiers_from_shift_start", 0)) else counted_minutes
 
 
-def get_shift_window(attendance):
+def get_penalized_days(employees, from_date, to_date, exclude=None, for_update=False):
+	"""The employees' days already in a submitted processing, other than this one:
+	{(employee, date): processing}. By day, not by the attendance's name, which changes
+	when it is marked again and which older details do not have.
+
+	Locked, the details are read as they are now, not as when the transaction began. They
+	carry their processing's docstatus, so the processings are not locked too."""
+	if not employees:
+		return {}
+	rows = frappe.db.sql(
+		f"""select employee, attendance_date, parent from `tabAttendance Penalty Detail`
+		where employee in %(employees)s and attendance_date between %(from_date)s and %(to_date)s
+		and docstatus = 1 and parenttype = 'Attendance Penalty Processing' and parent != %(exclude)s
+		order by employee, attendance_date {"for update" if for_update else ""}""",
+		{
+			"employees": sorted(employees),
+			"from_date": getdate(from_date),
+			"to_date": getdate(to_date),
+			"exclude": exclude or "",
+		},
+		as_dict=True,
+	)
+	# Cancelled without its details; a cancelled processing stays cancelled.
+	cancelled = set(
+		frappe.get_all(
+			"Attendance Penalty Processing",
+			filters={"name": ("in", list({row.parent for row in rows})), "docstatus": 2},
+			pluck="name",
+		)
+		if rows
+		else []
+	)
+	return {
+		(row.employee, getdate(row.attendance_date)): row.parent for row in rows if row.parent not in cancelled
+	}
+
+
+def get_shift_window(attendance, for_update=False):
 	shift_name = attendance.get("shift") or attendance.get("shift_type")
 	if not shift_name:
-		shift_name = frappe.db.get_value("Employee", attendance.employee, "default_shift")
+		shift_name = frappe.db.get_value("Employee", attendance.employee, "default_shift", for_update=for_update)
 	if not shift_name or not frappe.db.exists("Shift Type", shift_name):
 		return shift_name, None, None
 	shift = frappe.get_cached_doc("Shift Type", shift_name)
@@ -350,13 +386,17 @@ def ensure_salary_component(component_name=None):
 	return component.name
 
 
-def calculate_for_employee(employee, from_date, to_date, policy, payroll_period=None):
+def calculate_for_employee(employee, from_date, to_date, policy, payroll_period=None, skip_dates=()):
+	"""skip_dates: days already in a submitted processing, whose occurrences are counted
+	from there."""
 	rows = []
 	occurrence_number = get_existing_occurrences(employee, policy, payroll_period, from_date)
 	grace_occurrences = get_existing_grace_occurrences(employee, policy, payroll_period, from_date)
 	allowed_grace_occurrences = cint(policy.allowed_grace_occurrences)
 	salary_basis, _slip = get_salary_basis(employee, policy, from_date, to_date, policy.salary_component)
 	for attendance in get_attendance_rows(employee, from_date, to_date):
+		if getdate(attendance.attendance_date) in skip_dates:
+			continue
 		shift_type, shift_start, shift_end = get_shift_window(attendance)
 		if not shift_start or not shift_end:
 			continue

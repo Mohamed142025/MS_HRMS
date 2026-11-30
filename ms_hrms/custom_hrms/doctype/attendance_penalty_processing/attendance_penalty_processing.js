@@ -32,6 +32,8 @@ frappe.ui.form.on("Attendance Penalty Processing", {
                 frappe.model.sync(response.message);
                 frm.refresh();
                 frm.dirty();
+                // Nothing to review: the saved rows, if any, are out of date
+                if (!(frm.doc.details || []).length) frm.save();
             });
         };
         if (frm.is_new()) {

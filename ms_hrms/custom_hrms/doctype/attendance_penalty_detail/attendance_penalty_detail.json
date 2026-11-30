@@ -32,7 +32,8 @@
             "fieldtype": "Link",
             "in_list_view": 1,
             "label": "Employee",
-            "options": "Employee"
+            "options": "Employee",
+            "search_index": 1
         },
         {
             "fieldname": "attendance",
@@ -158,5 +159,5 @@
     "module": "Custom Hrms",
     "name": "Attendance Penalty Detail",
     "permissions": [],
-    "modified": "2026-10-04 15:00:00.000000"
+    "modified": "2026-11-30 20:00:00.000000"
 }

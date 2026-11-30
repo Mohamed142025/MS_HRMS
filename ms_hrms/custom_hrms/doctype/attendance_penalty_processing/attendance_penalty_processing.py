@@ -5,9 +5,17 @@ import json
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import escape_html, flt, formatdate, getdate, today
+from frappe.utils import escape_html, flt, formatdate, get_datetime, getdate, today
 
-from ms_hrms.custom_hrms.services.attendance_penalty import calculate_for_employee, get_applicable_policy
+from ms_hrms.custom_hrms.services.attendance_penalty import (
+	PENALIZED_STATUSES,
+	calculate_for_employee,
+	get_applicable_policy,
+	get_penalized_days,
+	get_shift_window,
+	read_attendance,
+	set_missing_times,
+)
 
 
 REQUIRED_IN_DETAILS = ("employee", "attendance", "attendance_date", "payroll_period", "policy")
@@ -16,6 +24,23 @@ REQUIRED_IN_DETAILS = ("employee", "attendance", "attendance_date", "payroll_per
 class AttendancePenaltyProcessing(Document):
 	def before_cancel(self):
 		self.ignore_linked_doctypes = ["Attendance Penalty Detail"]
+
+	def check_if_latest(self):
+		# Frappe locks the document and its details here. When submitting, what is checked
+		# once locked (before_submit) is locked first: the employees, so that two
+		# processings with the same one are submitted one after the other, then their
+		# attendance. Whoever waits for these holds nothing the other needs.
+		if self.docstatus == 1:
+			get_employees_who_left({row.employee for row in self.details if row.employee}, self.from_date, for_update=True)
+			self.read_details_attendance()
+		super().check_if_latest()
+
+	def _validate_links(self):
+		# Before Frappe's own message, which names neither the employee nor the day.
+		# Checked again, with the rest, once locked (before_submit).
+		if self._action == "submit":
+			self.validate_attendance_is_submitted()
+		super()._validate_links()
 
 	def validate(self):
 		self.validate_dates()
@@ -69,13 +94,19 @@ class AttendancePenaltyProcessing(Document):
 			frappe.throw(_("No employees matched the selected scope."))
 		self.set("details", [])
 		left = get_employees_who_left(employees, self.from_date)
+		penalized = get_penalized_days(employees, self.from_date, self.to_date, exclude=self.name)
+		skipped = {}
 		for employee in employees:
 			if employee in left:
 				continue
 			policy = get_applicable_policy(employee, self.policy)
 			if not policy:
 				continue
-			for detail in calculate_for_employee(employee, self.from_date, self.to_date, policy, self.payroll_period):
+			days = {day: processing for (name, day), processing in penalized.items() if name == employee}
+			skipped.update({(employee, day): processing for day, processing in days.items()})
+			for detail in calculate_for_employee(
+				employee, self.from_date, self.to_date, policy, self.payroll_period, skip_dates=days
+			):
 				detail["penalty_processing"] = self.name
 				row = self.append("details", {})
 				for fieldname, value in detail.items():
@@ -88,24 +119,32 @@ class AttendancePenaltyProcessing(Document):
 				if missing:
 					frappe.throw(_("Generated detail row is missing: {0}").format(", ".join(missing)))
 		self.calculate_totals()
-		self.status = "Calculated"
-		self.show_left_out(left)
+		self.status = "Calculated" if self.details or not skipped else "Draft"
+		self.show_left_out(left, skipped)
 		return self.as_dict()
 
-	def show_left_out(self, left):
-		"""Who was not calculated, for HR to review."""
+	def show_left_out(self, left, skipped):
+		"""Who and which days were not calculated, for HR to review."""
+		parts = []
 		if left:
-			frappe.msgprint(
+			parts.append(
 				format_list(
 					_("They left before the period, so no penalties were calculated. Review them:"),
 					[
 						_("{0} ({1}) left on {2}").format(row.employee_name, row.name, formatdate(row.relieving_date))
 						for row in left.values()
 					],
-				),
-				title=_("Attendance to Review"),
-				indicator="orange",
+				)
 			)
+		if skipped:
+			title = (
+				_("These days are already in a submitted processing, so they were left out:")
+				if self.details
+				else _("There are no new penalties. These days are already in a submitted processing:")
+			)
+			parts.append(format_list(title, describe_days(skipped)))
+		if parts:
+			frappe.msgprint("".join(parts), title=_("Attendance to Review"), indicator="orange")
 
 	def before_submit(self):
 		if self.status != "Calculated":
@@ -122,8 +161,12 @@ class AttendancePenaltyProcessing(Document):
 				frappe.throw(_("Detail row {0} is missing: {1}").format(row.idx, ", ".join(missing)))
 		if any(row.review_required and row.deduction_type == "Review Required" for row in self.details):
 			frappe.throw(_("Resolve all Review Required details before submitting."))
+		# Read as they are now: the employees and their attendance are locked already
+		# (check_if_latest), and the details already submitted are locked as they are read.
 		self.validate_employees_who_left()
-		validate_duplicate_attendance(self.details)
+		self.validate_period_is_current()
+		self.validate_attendance_is_current()
+		self.validate_days_are_not_penalized()
 
 	def on_submit(self):
 		self.create_additional_salaries()
@@ -145,6 +188,75 @@ class AttendancePenaltyProcessing(Document):
 					_("They left before the period. Get Attendance again:"),
 					[f"{row.employee_name} ({row.name})" for row in left.values()],
 				)
+			)
+
+	def validate_period_is_current(self):
+		"""Get Attendance sets the Payroll Period's dates, which decide the salary slip."""
+		period = frappe.db.get_value(
+			"Payroll Period", self.payroll_period, ["start_date", "end_date"], as_dict=True
+		)
+		from_date, to_date = getdate(self.from_date), getdate(self.to_date)
+		if (
+			(from_date, to_date) != (getdate(period.start_date), getdate(period.end_date))
+			or any(row.payroll_period != self.payroll_period for row in self.details)
+			or any(not from_date <= getdate(row.attendance_date) <= to_date for row in self.details)
+		):
+			frappe.throw(_("The period is not the one the attendance was read for. Get Attendance again."))
+
+	def validate_attendance_is_submitted(self):
+		names = {row.attendance for row in self.details if row.attendance}
+		if not names:
+			return
+		submitted = set(
+			frappe.get_all("Attendance", filters={"name": ("in", list(names)), "docstatus": 1}, pluck="name")
+		)
+		self.throw_changed([row for row in self.details if row.attendance in names - submitted])
+
+	def read_details_attendance(self):
+		names = sorted({row.attendance for row in self.details if row.attendance})
+		return read_attendance("name in %(names)s", {"names": names}, for_update=True) if names else []
+
+	def validate_attendance_is_current(self):
+		"""Each detail's attendance, its shift and its times are still those the detail
+		was calculated from. The deduction is not compared: HR may have changed it."""
+		attendance = {row.name: row for row in self.read_details_attendance()}
+		for row in attendance.values():
+			set_missing_times(row, for_update=True)
+			row.shift_window = get_shift_window(row, for_update=True)
+		self.throw_changed(
+			[row for row in self.details if not is_current(row, attendance.get(row.attendance))]
+		)
+
+	def throw_changed(self, rows):
+		if rows:
+			frappe.throw(
+				format_list(
+					_("The attendance of these days changed since it was read. Get Attendance again:"),
+					describe_days({(row.employee, getdate(row.attendance_date)): None for row in rows}),
+				),
+				title=_("Attendance Changed"),
+			)
+
+	def validate_days_are_not_penalized(self):
+		days = {(row.employee, getdate(row.attendance_date)) for row in self.details}
+		penalized = get_penalized_days(
+			{employee for employee, _day in days},
+			min(day for _employee, day in days),
+			max(day for _employee, day in days),
+			exclude=self.name,
+			for_update=True,
+		)
+		duplicates = {day: penalized[day] for day in days if day in penalized}
+		if duplicates:
+			frappe.throw(
+				format_list(
+					_(
+						"These days are already in a submitted processing. Get Attendance again to "
+						"leave them out, or cancel that processing first:"
+					),
+					describe_days(duplicates),
+				),
+				title=_("Already Processed"),
 			)
 
 	def get_payroll_date(self, relieving_date):
@@ -216,21 +328,47 @@ def format_list(title, lines):
 	return "{0}<ul>{1}</ul>".format(title, "".join(f"<li>{escape_html(line)}</li>" for line in lines))
 
 
-def validate_duplicate_attendance(details):
-	attendance_names = {row.attendance for row in details if row.attendance}
-	if not attendance_names:
-		return
-	duplicates = frappe.db.sql(
-		"""
-		select d.attendance from `tabAttendance Penalty Detail` d
-		join `tabAttendance Penalty Processing` p on p.name = d.parent
-		where p.docstatus = 1 and d.attendance in %(attendance_names)s
-		""",
-		{"attendance_names": tuple(attendance_names)},
-		pluck="attendance",
+def describe_days(days):
+	"""A line for each (employee, day), with its processing when it has one."""
+	names = dict(
+		frappe.get_all(
+			"Employee",
+			filters={"name": ("in", list({employee for employee, _day in days}))},
+			fields=["name", "employee_name"],
+			as_list=True,
+		)
 	)
-	if duplicates:
-		frappe.throw(_("These Attendance records were already processed: {0}").format(", ".join(duplicates)))
+	return [
+		f"{names.get(employee) or employee} ({employee}): {formatdate(day)}"
+		+ (f" - {processing}" if processing else "")
+		for (employee, day), processing in sorted(days.items(), key=lambda item: item[0])
+	]
+
+
+def is_current(detail, attendance):
+	if (
+		not attendance
+		or attendance.docstatus != 1
+		or attendance.status not in PENALIZED_STATUSES
+		or attendance.employee != detail.employee
+		or getdate(attendance.attendance_date) != getdate(detail.attendance_date)
+	):
+		return False
+	shift_type, shift_start, shift_end = attendance.shift_window
+	return (detail.shift_type or None) == (shift_type or None) and all(
+		_to_seconds(saved) == _to_seconds(current)
+		for saved, current in (
+			(detail.shift_start, shift_start),
+			(detail.shift_end, shift_end),
+			(detail.checkin_time, attendance.in_time),
+			(detail.checkout_time, attendance.out_time),
+		)
+	)
+
+
+def _to_seconds(value):
+	"""The form may not keep fractions of a second."""
+	return get_datetime(value).replace(microsecond=0) if value else None
 
 
 def group_details_by_employee(details):
