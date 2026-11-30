@@ -8722,3 +8722,43 @@ msgstr "تداخل"
 #: ms_hrms/custom_hrms/doctype/overtime_calculation
 msgid "Skipped"
 msgstr "تم تخطيه"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Without a valid hourly rate. No salaries can be created until the employees' salary data is corrected:"
+msgstr "بدون سعر ساعة صحيح. لا يمكن إنشاء الرواتب قبل تصحيح بيانات رواتب الموظفين:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Correct them, then Collect Overtime again."
+msgstr "صحّحها ثم اجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "No Salaries Were Created"
+msgstr "لم يتم إنشاء أي رواتب"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "No submitted Salary Structure Assignment starts on or before {0}. Make one for the employee."
+msgstr "لا يوجد تعيين هيكل راتب معتمد يبدأ في {0} أو قبله. أنشئ تعييناً للموظف."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Base is not set in Salary Structure Assignment {0}. Make an assignment with the right Base."
+msgstr "الأساسي (Base) غير محدد في تعيين هيكل الراتب {0}. أنشئ تعييناً بالأساسي الصحيح."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The earnings in Salary Structure {0} have no fixed amounts. Set them there."
+msgstr "بنود الاستحقاقات في هيكل الراتب {0} ليس لها مبالغ ثابتة. حددها فيه."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Salary Component {0} is not in the earnings of Salary Structure {1}. Add it there."
+msgstr "بند الراتب {0} غير موجود في استحقاقات هيكل الراتب {1}. أضفه فيه."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Salary Component {0} is calculated by a formula in Salary Structure {1}, which overtime cannot use. Set a fixed amount there."
+msgstr "بند الراتب {0} محسوب بمعادلة في هيكل الراتب {1}، ولا يمكن استخدامها في حساب العمل الإضافي. حدد له مبلغاً ثابتاً فيه."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Salary Component {0} has no amount in Salary Structure {1}. Set it there."
+msgstr "بند الراتب {0} ليس له مبلغ في هيكل الراتب {1}. حدده فيه."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Rate"
+msgstr "سعر الساعة"

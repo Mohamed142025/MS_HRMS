@@ -31,11 +31,16 @@ from ms_hrms.custom_hrms.doctype.overtime_request.overtime_request import (
 # - Skipped: the employee cannot be paid here; the other employees are.
 # - Policy: the policy has no rule for some of its hours; no Additional Salary is
 #   created until it has.
+# - Rate: the employee has no valid hourly rate; no Additional Salary is created until
+#   their salary data is corrected.
 # - Note: paid, with something to know.
 ISSUE_OVERLAP = "Overlap"
 ISSUE_SKIPPED = "Skipped"
 ISSUE_POLICY = "Policy"
+ISSUE_RATE = "Rate"
 ISSUE_NOTE = "Note"
+# No Additional Salary is created for anyone while a row has one of these.
+BLOCKING_ISSUES = (ISSUE_RATE, ISSUE_POLICY)
 
 DAYS_OFF = ("Weekly Off", "Public Holiday")
 
@@ -940,6 +945,7 @@ class OvertimeCalculation(Document):
         )
         salary_component = self.get_salary_component()
         employee_issues = {}
+        rate_issues = {}
         rows = []
 
         for request in requests:
@@ -1013,6 +1019,18 @@ class OvertimeCalculation(Document):
                         row.calculated_hours,
                         payable_hours,
                     )
+                    continue
+
+                if request.employee not in rate_issues:
+                    rate_issues[request.employee] = (
+                        self.get_rate_issue(request.employee, policy)
+                    )
+
+                if rate_issues[request.employee]:
+                    row.hourly_rate = 0
+                    row.overtime_amount = 0
+                    row.issue_type = ISSUE_RATE
+                    row.issue = rate_issues[request.employee]
                     continue
 
             note = self.get_day_off_note(request)
@@ -1124,22 +1142,29 @@ class OvertimeCalculation(Document):
                 title=_("Overtime Changed"),
             )
 
-    def validate_policy_covers_details(self):
+    def validate_no_blocking_issues(self):
 
-        issues = [
-            row
-            for row in self.overtime_details
-            if row.get("issue_type") == ISSUE_POLICY
-        ]
+        titles = get_issue_titles()
+        parts = []
 
-        if issues:
-            frappe.throw(
-                _(
-                    "Add the missing rules to the Overtime Policy, "
-                    "then Collect Overtime again:"
+        for issue_type in BLOCKING_ISSUES:
+
+            issues = [
+                row
+                for row in self.overtime_details
+                if row.get("issue_type") == issue_type
+            ]
+
+            if issues:
+                parts.append(
+                    f"<b>{titles[issue_type]}</b>" + format_issues(issues)
                 )
-                + format_issues(issues),
-                title=_("Hours Without a Policy Rule"),
+
+        if parts:
+            frappe.throw(
+                "".join(parts)
+                + _("Correct them, then Collect Overtime again."),
+                title=_("No Salaries Were Created"),
             )
 
     # =========================================================================
@@ -1575,38 +1600,186 @@ class OvertimeCalculation(Document):
 
             return rate
 
-        if basis == "Salary Component":
-
-            component = (
-                self.get_calculation_salary_component(
-                    policy
-                )
-            )
-
-            amount = (
-                self.get_salary_component_amount(
-                    employee,
-                    component,
-                )
-            )
-
-            return (
-                self.convert_monthly_to_hourly(
-                    amount
-                )
-            )
-
-        salary = (
-            self.get_employee_salary(
-                employee,
-                basis,
-            )
+        salary, _issue = self.get_monthly_salary(
+            employee,
+            policy,
         )
 
         return (
             self.convert_monthly_to_hourly(
                 salary
             )
+        )
+
+    def get_rate_issue(
+        self,
+        employee,
+        policy,
+    ):
+        """Why the employee has no valid hourly rate, or None. Any of them needs a
+        Salary Structure Assignment, as their Additional Salary does."""
+
+        if policy.calculation_basis == "Fixed Hourly Rate":
+
+            if self.get_salary_structure_assignment(employee):
+                return None
+
+            return self.get_missing_assignment_issue()
+
+        return self.get_monthly_salary(
+            employee,
+            policy,
+        )[1]
+
+    def get_monthly_salary(
+        self,
+        employee,
+        policy,
+    ):
+        """The salary the hourly rate comes from, and None; or 0, and what is missing
+        in the employee's data. The basis is the policy's alone: another is never used
+        in its place. What is wrong with the policy itself stops the calculation."""
+
+        basis = policy.calculation_basis
+        component = None
+
+        if basis == "Salary Component":
+
+            component = self.get_calculation_salary_component(
+                policy
+            )
+
+        elif basis not in ("Basic Salary", "Gross Salary"):
+
+            frappe.throw(
+                _(
+                    "Unsupported Calculation Basis: {0}"
+                ).format(
+                    frappe.bold(basis)
+                )
+            )
+
+        assignment = self.get_salary_structure_assignment(
+            employee
+        )
+
+        if not assignment:
+            return 0, self.get_missing_assignment_issue()
+
+        if basis == "Basic Salary":
+
+            base = flt(assignment.base)
+
+            if base > 0:
+                return base, None
+
+            return 0, _(
+                "Base is not set in Salary Structure Assignment {0}. "
+                "Make an assignment with the right Base."
+            ).format(
+                assignment.name
+            )
+
+        filters = {
+            "parent": assignment.salary_structure,
+            "parenttype": "Salary Structure",
+            "parentfield": "earnings",
+        }
+
+        if basis == "Gross Salary":
+
+            gross = sum(
+                flt(amount)
+                for amount in frappe.get_all(
+                    "Salary Detail",
+                    filters=filters,
+                    pluck="amount",
+                )
+            )
+
+            if gross > 0:
+                return gross, None
+
+            return 0, _(
+                "The earnings in Salary Structure {0} have no fixed amounts. "
+                "Set them there."
+            ).format(
+                assignment.salary_structure
+            )
+
+        rows = frappe.get_all(
+            "Salary Detail",
+            filters={
+                **filters,
+                "salary_component": component,
+            },
+            fields=["amount", "amount_based_on_formula"],
+        )
+
+        if not rows:
+            return 0, _(
+                "Salary Component {0} is not in the earnings of Salary Structure {1}. "
+                "Add it there."
+            ).format(
+                component,
+                assignment.salary_structure,
+            )
+
+        # Its amount is worked out on the salary slip, not here: the one saved with
+        # the formula is not it.
+        if any(row.amount_based_on_formula for row in rows):
+            return 0, _(
+                "Salary Component {0} is calculated by a formula in Salary Structure {1}, "
+                "which overtime cannot use. Set a fixed amount there."
+            ).format(
+                component,
+                assignment.salary_structure,
+            )
+
+        amount = flt(rows[0].amount)
+
+        if amount <= 0:
+            return 0, _(
+                "Salary Component {0} has no amount in Salary Structure {1}. "
+                "Set it there."
+            ).format(
+                component,
+                assignment.salary_structure,
+            )
+
+        return amount, None
+
+    def get_salary_structure_assignment(
+        self,
+        employee,
+    ):
+
+        return frappe.db.get_value(
+            "Salary Structure Assignment",
+            {
+                "employee": employee,
+                "docstatus": 1,
+                "from_date": [
+                    "<=",
+                    self.to_date,
+                ],
+            },
+            [
+                "name",
+                "salary_structure",
+                "base",
+            ],
+            order_by="from_date desc",
+            as_dict=True,
+        )
+
+    def get_missing_assignment_issue(self):
+
+        return _(
+            "No submitted Salary Structure Assignment starts on or before {0}. "
+            "Make one for the employee."
+        ).format(
+            formatdate(self.to_date)
         )
 
     # =========================================================================
@@ -1642,142 +1815,6 @@ class OvertimeCalculation(Document):
             )
 
         return component
-
-    # =========================================================================
-    # Salary Component Amount
-    # =========================================================================
-
-    def get_salary_component_amount(
-        self,
-        employee,
-        component,
-    ):
-
-        assignment = frappe.db.get_value(
-            "Salary Structure Assignment",
-            {
-                "employee": employee,
-                "docstatus": 1,
-                "from_date": [
-                    "<=",
-                    self.to_date,
-                ],
-            },
-            [
-                "name",
-                "salary_structure",
-            ],
-            order_by="from_date desc",
-            as_dict=True,
-        )
-
-        if not assignment:
-
-            frappe.throw(
-                _(
-                    "No active Salary Structure Assignment "
-                    "was found for Employee {0}."
-                ).format(
-                    frappe.bold(employee)
-                )
-            )
-
-        amount = frappe.db.get_value(
-            "Salary Detail",
-            {
-                "parent": assignment.salary_structure,
-                "parenttype": "Salary Structure",
-                "parentfield": "earnings",
-                "salary_component": component,
-            },
-            "amount",
-        )
-
-        amount = flt(amount)
-
-        if amount <= 0:
-
-            frappe.throw(
-                _(
-                    "Salary Component {0} has no valid amount "
-                    "for Employee {1}."
-                ).format(
-                    frappe.bold(component),
-                    frappe.bold(employee),
-                )
-            )
-
-        return amount
-
-    # =========================================================================
-    # Employee Salary
-    # =========================================================================
-
-    def get_employee_salary(
-        self,
-        employee,
-        basis,
-    ):
-
-        assignment = frappe.db.get_value(
-            "Salary Structure Assignment",
-            {
-                "employee": employee,
-                "docstatus": 1,
-                "from_date": [
-                    "<=",
-                    self.to_date,
-                ],
-            },
-            [
-                "salary_structure",
-                "base",
-            ],
-            order_by="from_date desc",
-            as_dict=True,
-        )
-
-        if not assignment:
-
-            frappe.throw(
-                _(
-                    "No active Salary Structure Assignment "
-                    "was found for Employee {0}."
-                ).format(
-                    frappe.bold(employee)
-                )
-            )
-
-        if basis == "Basic Salary":
-
-            return flt(
-                assignment.base
-            )
-
-        if basis == "Gross Salary":
-
-            earnings = frappe.get_all(
-                "Salary Detail",
-                filters={
-                    "parent": assignment.salary_structure,
-                    "parenttype": "Salary Structure",
-                    "parentfield": "earnings",
-                },
-                pluck="amount",
-            )
-
-            return sum(
-                flt(amount)
-                for amount in earnings
-            )
-
-        frappe.throw(
-            _(
-                "Unsupported Calculation Basis: {0}"
-            ).format(
-                frappe.bold(basis)
-            )
-        )
 
     # =========================================================================
     # Monthly To Hourly
@@ -2130,7 +2167,7 @@ class OvertimeCalculation(Document):
         )
         self.validate()
         self.validate_details_are_current()
-        self.validate_policy_covers_details()
+        self.validate_no_blocking_issues()
 
         salary_component = (
             self.get_salary_component()
@@ -2409,23 +2446,35 @@ def get_rows_to_compare(rows):
 
 
 def format_issues(rows):
+    """A line for each employee and issue, with their requests."""
+
+    requests = {}
+
+    for row in rows:
+        requests.setdefault(
+            (row.employee_name or row.employee, row.get("issue") or ""),
+            [],
+        ).append(row.overtime_request)
 
     return "<ul>{0}</ul>".format(
         "".join(
-            "<li>{0} - {1}: {2}</li>".format(
-                escape_html(row.employee_name or row.employee),
-                escape_html(row.overtime_request),
-                escape_html(row.get("issue") or ""),
+            "<li>{0}: {1} ({2})</li>".format(
+                escape_html(employee),
+                escape_html(issue),
+                escape_html(", ".join(names)),
             )
-            for row in rows
+            for (employee, issue), names in requests.items()
         )
     )
 
 
-def show_issues(rows, paid):
-    """After collecting: what is not simply paid, for HR to review."""
+def get_issue_titles():
 
-    titles = {
+    return {
+        ISSUE_RATE: _(
+            "Without a valid hourly rate. No salaries can be created until "
+            "the employees' salary data is corrected:"
+        ),
         ISSUE_POLICY: _(
             "Without a policy rule. No salaries can be created until it is added:"
         ),
@@ -2435,9 +2484,14 @@ def show_issues(rows, paid):
         ISSUE_SKIPPED: _("Employees skipped, for HR to review:"),
         ISSUE_NOTE: _("To check:"),
     }
+
+
+def show_issues(rows, paid):
+    """After collecting: what is not simply paid, for HR to review."""
+
     parts = []
 
-    for issue_type, title in titles.items():
+    for issue_type, title in get_issue_titles().items():
 
         issues = [
             row
