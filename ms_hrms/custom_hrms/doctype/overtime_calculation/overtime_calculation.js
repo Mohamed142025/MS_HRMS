@@ -238,7 +238,6 @@ frappe.ui.form.on("Overtime Calculation", {
             "Employee",
             frm.doc.employee,
             [
-                "employee_name",
                 "department",
                 "designation",
                 "company"
@@ -249,21 +248,6 @@ frappe.ui.form.on("Overtime Calculation", {
 
             if (!employee) {
                 return;
-            }
-
-            // -----------------------------------------------------------------
-            // Employee Name
-            // -----------------------------------------------------------------
-
-            if (
-                employee.employee_name &&
-                frm.doc.employee_name !== employee.employee_name
-            ) {
-
-                frm.set_value(
-                    "employee_name",
-                    employee.employee_name
-                );
             }
 
             // -----------------------------------------------------------------
