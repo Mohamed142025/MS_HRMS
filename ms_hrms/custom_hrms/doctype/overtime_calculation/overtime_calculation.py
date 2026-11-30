@@ -10,6 +10,7 @@ from frappe.utils import (
     cint,
     escape_html,
     flt,
+    format_time,
     formatdate,
     get_datetime,
     get_time,
@@ -226,6 +227,7 @@ class OvertimeCalculation(Document):
     APPLY_EMPLOYEE = "Employee"
 
     APPROVED_STATUS = "Approved"
+    PENDING_STATUS = "Pending Approval"
 
     DETAIL_TABLE = "overtime_details"
 
@@ -856,8 +858,24 @@ class OvertimeCalculation(Document):
 
     def collect_overtime_requests(self):
 
+        return self.get_requests(
+            self.APPROVED_STATUS
+        )
+
+    def get_pending_requests(self):
+        """Those still awaiting their approver, for HR to know of: not paid, and not in
+        the details. A submitted one can no longer be approved or rejected."""
+
+        return self.get_requests(
+            self.PENDING_STATUS
+        )
+
+    def get_requests(self, status):
+        """The period's requests of this status, of the company and employees that
+        Apply To names."""
+
         filters = {
-            "status": self.APPROVED_STATUS,
+            "status": status,
             "overtime_date": [
                 "between",
                 [
@@ -915,6 +933,7 @@ class OvertimeCalculation(Document):
                 "requested_hours",
                 "project",
                 "cost_center",
+                "docstatus",
             ],
             order_by="overtime_date asc, employee asc",
         )
@@ -2573,7 +2592,33 @@ def get_issue_titles():
     }
 
 
-def show_issues(rows, paid):
+def format_pending(requests):
+    """The requests awaiting approval (get_pending_requests), or nothing."""
+
+    if not requests:
+        return ""
+
+    return "<br><br><b>{0}</b><ul>{1}</ul>".format(
+        _("Awaiting approval, so not collected or paid:"),
+        "".join(
+            "<li>{0}: {1}, {2}, {3} - {4}{5}</li>".format(
+                escape_html(request.name),
+                escape_html(request.employee_name or request.employee),
+                formatdate(request.overtime_date),
+                format_time(request.from_time),
+                format_time(request.to_time),
+                " <b>({0})</b>".format(
+                    _("Submitted: it can no longer be approved or rejected")
+                )
+                if request.docstatus == 1
+                else "",
+            )
+            for request in requests
+        ),
+    )
+
+
+def show_issues(rows, paid, pending=()):
     """After collecting: what is not simply paid, for HR to review."""
 
     parts = []
@@ -2600,6 +2645,11 @@ def show_issues(rows, paid):
                     for request, calculation in sorted(paid.items())
                 ),
             )
+        )
+
+    if pending:
+        parts.append(
+            format_pending(pending).removeprefix("<br><br>")
         )
 
     if parts:
@@ -2871,6 +2921,7 @@ def build_details(name):
     doc.validate()
 
     rows, paid = doc.get_details()
+    pending = doc.get_pending_requests()
 
     if not rows:
 
@@ -2884,6 +2935,7 @@ def build_details(name):
                         ", ".join(sorted(set(paid.values())))
                     )
                 )
+                + format_pending(pending)
             )
 
         frappe.throw(
@@ -2892,6 +2944,7 @@ def build_details(name):
                 "for the selected Employee / criteria "
                 "and calculation period."
             )
+            + format_pending(pending)
         )
 
     doc.set(
@@ -2924,6 +2977,7 @@ def build_details(name):
     show_issues(
         doc.overtime_details,
         paid,
+        pending,
     )
 
     return {

@@ -863,37 +863,21 @@ frappe.ui.form.on("Overtime Request", {
     setup_submit_behavior(frm) {
 
         // ---------------------------------------------------------------------
-        // Draft
-        //
-        // Draft cannot be submitted.
+        // Submitted only once it is approved or rejected, as the server
+        // requires. Frappe shows the other buttons: Save for a changed
+        // request, so its decision is saved first, then Submit for who may.
         // ---------------------------------------------------------------------
 
         if (
-            frm.doc.status === "Draft"
+            !frm.is_new() &&
+            !frm.is_dirty() &&
+            frm.doc.docstatus === 0 &&
+            !["Approved", "Rejected"].includes(
+                frm.doc.status
+            )
         ) {
 
             frm.page.clear_primary_action();
-
-            return;
-        }
-
-
-        // ---------------------------------------------------------------------
-        // Enable Submit
-        // ---------------------------------------------------------------------
-
-        if (
-            frm.doc.docstatus === 0 &&
-            frm.doc.status !== "Draft"
-        ) {
-
-            frm.page.set_primary_action(
-                __("Submit"),
-                () => {
-
-                    frm.savesubmit();
-                }
-            );
         }
     },
 

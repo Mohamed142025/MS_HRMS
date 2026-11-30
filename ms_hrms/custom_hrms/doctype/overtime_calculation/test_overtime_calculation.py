@@ -16,6 +16,7 @@ from ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation impor
 	get_rows_to_compare,
 	reject_overlapping_request,
 )
+from ms_hrms.request_approvers import decide
 
 EMPLOYEE = "_Test Overtime Employee"
 DAY = "2026-10-28"
@@ -754,3 +755,136 @@ class UnitTestOvertimeOverlap(OvertimeFlowTestCase):
 		frappe.set_user("Guest")
 		self.assertRaises(frappe.PermissionError, get_overlaps_to_review, doc.name)
 		self.assertRaises(frappe.PermissionError, reject_overlapping_request, doc.name, "R", "Twice")
+
+
+class UnitTestOvertimeDecision(OvertimeFlowTestCase):
+	def setUp(self):
+		super().setUp()
+		self.approver = self.add_user()
+		self.employee = self.add_employee(custom_overtime_approver=self.approver)
+		self.addCleanup(frappe.set_user, "Administrator")
+
+	def add_user(self):
+		"""With no roles: what they may do is what the request's own rules give them."""
+		email = f"{frappe.generate_hash(length=8)}@example.com"
+		return self.add("User", email, email=email, first_name="Test", enabled=1, user_type="Website User")
+
+	def get_request_doc(self, status="Pending Approval"):
+		name = self.add_request(
+			self.employee,
+			"17:00:00",
+			"19:00:00",
+			status=status,
+			worked=False,
+			date=f"2026-11-{frappe.db.count('Overtime Request', {'employee': self.employee}) + 1:02}",
+		)
+		doc = frappe.get_doc("Overtime Request", name)
+		doc.flags.ignore_permissions = doc.flags.ignore_links = doc.flags.ignore_mandatory = True
+		return doc
+
+	def test_only_decided_requests_are_submitted(self):
+		for status in ("Draft", "Pending Approval", "Cancelled"):
+			doc = self.get_request_doc(status)
+			frappe.db.savepoint("overtime_submit")
+			self.assert_refused("before it is approved or rejected", doc.submit)
+			frappe.db.rollback(save_point="overtime_submit")
+			self.assertEqual(frappe.db.get_value("Overtime Request", doc.name, "docstatus"), 0)
+		for status in ("Approved", "Rejected"):
+			doc = self.get_request_doc(status)
+			doc.submit()
+			self.assertEqual(
+				frappe.db.get_value("Overtime Request", doc.name, ["status", "docstatus"]), (status, 1)
+			)
+
+	def test_decided_in_the_app_then_submitted(self):
+		for decision in ("Approved", "Rejected"):
+			doc = self.get_request_doc()
+			# The app's own call saves without these flags: the cost center may be mandatory.
+			with patch.object(type(doc), "_validate_links"), patch.object(type(doc), "_validate_mandatory"):
+				frappe.set_user(self.add_user())
+				self.assertRaises(frappe.PermissionError, decide, doc.doctype, doc.name, decision)
+				frappe.set_user(self.approver)
+				self.assertEqual(decide(doc.doctype, doc.name, decision, "Because"), decision)
+			frappe.set_user("Administrator")
+			doc.reload()
+			self.assertEqual((doc.status, doc.docstatus, doc.approval_remarks), (decision, 0, "Because"))
+			self.assertEqual(doc.approved_by, self.approver if decision == "Approved" else None)
+			doc.flags.ignore_links = doc.flags.ignore_mandatory = True
+			doc.submit()
+			self.assertEqual((doc.status, doc.docstatus), (decision, 1))
+
+	def test_decided_in_the_desk_then_submitted(self):
+		for decision in ("Approved", "Rejected"):
+			doc = self.get_request_doc()
+			other = frappe.get_doc(doc.doctype, doc.name)
+			doc.status = other.status = decision
+			other.flags.update(doc.flags)
+			frappe.set_user(self.add_user())
+			self.assert_refused("not authorized", other.save)
+			frappe.set_user(self.approver)
+			doc.save()
+			self.assertEqual((doc.status, doc.docstatus), (decision, 0))
+			doc.submit()
+			self.assertEqual((doc.status, doc.docstatus), (decision, 1))
+			frappe.set_user("Administrator")
+
+	def test_a_submitted_pending_request_cannot_be_decided(self):
+		"""Those submitted before only decided ones could be."""
+		for status in ("Approved", "Rejected"):
+			doc = self.get_request_doc()
+			frappe.db.set_value("Overtime Request", doc.name, "docstatus", 1)
+			frappe.set_user(self.approver)
+			self.assert_refused("not awaiting approval", decide, doc.doctype, doc.name, status)
+			frappe.set_user("Administrator")
+			doc.reload()
+			doc.status = status
+			self.assertRaises(frappe.UpdateAfterSubmitError, doc.save)
+			# Its time can be requested again only once it is cancelled.
+			new = frappe.copy_doc(doc)
+			new.update({"status": "Pending Approval", "docstatus": 0})
+			new.flags.ignore_links = new.flags.ignore_mandatory = True
+			self.assert_refused("overlap", new.insert)
+			doc = frappe.get_doc(doc.doctype, doc.name)
+			doc.cancel()
+			new.insert()
+			self.assertEqual((new.status, new.docstatus), ("Pending Approval", 0))
+
+	def test_pending_requests_are_listed_not_collected(self):
+		def add(date, **values):
+			return self.add_request(self.employee, "17:00:00", "19:00:00", date, **values)
+
+		pending = {"status": "Pending Approval"}
+		draft = add("2026-11-02", **pending)
+		submitted = add("2026-11-03", docstatus=1, **pending)
+		others = [
+			add("2026-11-04", docstatus=2, **pending),
+			add("2026-11-26", **pending),
+			add("2026-11-05", company="Other", **pending),
+			add("2026-11-08", status="Rejected"),
+		]
+		other_employee = self.add_request(self.add_employee(), "17:00:00", "19:00:00", **pending)
+
+		# With nothing to collect they are in the message that says so.
+		message = self.assert_refused("No Approved Overtime Requests", self.calculate, self.employee)
+		self.assertIn(draft, message)
+		self.assertIn(submitted, message)
+		frappe.db.set_value("Overtime Calculation", {"company": self.company}, "docstatus", 2)
+
+		approved = add("2026-11-01")
+		frappe.local.message_log = []
+		doc = self.calculate(self.employee)
+		shown = str(frappe.local.message_log)
+		for name in (draft, submitted):
+			self.assertEqual(shown.count(name), 1)
+		self.assertEqual(shown.count("Submitted: it can no longer"), 1)
+		self.assertLess(shown.index(submitted), shown.index("Submitted: it can no longer"))
+		for name in (*others, other_employee, approved):
+			self.assertNotIn(name, shown)
+		self.assertEqual([row.overtime_request for row in doc.overtime_details], [approved])
+		self.assertEqual((doc.total_requests, doc.total_calculated_hours, doc.total_overtime_amount), (1, 2, 35))
+		self.assertEqual(self.create(doc), {self.employee: 35})
+
+		# When everything approved is paid, they are still listed.
+		frappe.db.set_value("Overtime Calculation", doc.name, "payroll_period", None)
+		message = self.assert_refused("already paid", self.calculate, self.employee)
+		self.assertIn(draft, message)

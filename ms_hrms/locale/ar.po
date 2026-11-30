@@ -8834,3 +8834,15 @@ msgstr "هذا الطلب مُرحّل (Submitted)، لذلك سيتم إلغا�
 #: ms_hrms/custom_hrms/doctype/overtime_calculation
 msgid "This request is a draft, so its status will become Rejected."
 msgstr "هذا الطلب مسودة، لذلك ستصبح حالته مرفوض."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overtime Request cannot be submitted before it is approved or rejected. Its status is {0}."
+msgstr "لا يمكن ترحيل (Submit) طلب العمل الإضافي قبل اعتماده أو رفضه. حالته الآن: {0}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Awaiting approval, so not collected or paid:"
+msgstr "في انتظار الموافقة، فلم تُجمع ولن تُصرف:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Submitted: it can no longer be approved or rejected"
+msgstr "مُرحّل (Submitted): لم يعد ممكناً اعتماده أو رفضه"

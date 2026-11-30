@@ -17,7 +17,7 @@ class OvertimeRequest(Document):
     5. Authorize Status changes by the Employee's Overtime Approver or,
        when none is set, Department.custom_overtime_approver
        (ms_hrms.request_approvers).
-    6. Prevent submitting Draft requests.
+    6. Only submit requests that are approved or rejected.
     7. Maintain approval audit information:
            approved_by
            approval_date
@@ -128,16 +128,19 @@ class OvertimeRequest(Document):
 
     def before_submit(self):
         """
-        Prevent submitting an Overtime Request
-        while Status is Draft.
+        Submitting means it was decided: until its approver
+        approves or rejects it, the request stays a draft. Once
+        submitted, its Status can no longer change.
         """
 
-        if self.status == self.STATUS_DRAFT:
+        if self.status not in (self.STATUS_APPROVED, self.STATUS_REJECTED):
 
             frappe.throw(
                 _(
-                    "Overtime Request cannot be submitted while "
-                    "Status is Draft."
+                    "Overtime Request cannot be submitted before it is "
+                    "approved or rejected. Its status is {0}."
+                ).format(
+                    frappe.bold(_(self.status))
                 )
             )
 

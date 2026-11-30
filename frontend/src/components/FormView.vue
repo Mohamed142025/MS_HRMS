@@ -642,6 +642,11 @@ const formButton = computed(() => {
 
 	if (props.id && props.isSubmittable && !isFormDirty.value) {
 		if (formModel.value.docstatus === 0 && hasPermission("submit")) {
+			// Submitted only once it is approved or rejected, as the server requires.
+			if (
+				props.doctype === "Overtime Request" &&
+				!["Approved", "Rejected"].includes(formModel.value.status)
+			) return
 			return "Submit"
 		} else if (formModel.value.docstatus === 1 && hasPermission("cancel")) {
 			return "Cancel"
