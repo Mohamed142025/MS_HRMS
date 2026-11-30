@@ -8902,3 +8902,15 @@ msgstr "المراجعة قبل إنشاء الرواتب"
 #: ms_hrms/custom_hrms/doctype/overtime_calculation
 msgid "Confirm and Create Salaries"
 msgstr "تأكيد وإنشاء الرواتب"
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "The check-in and check-out times are from Employee Checkins, not the Attendance."
+msgstr "وقت الدخول ووقت الخروج من بصمات الموظف، وليسا من سجل الحضور."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "The check-in time is from Employee Checkins, not the Attendance."
+msgstr "وقت الدخول من بصمات الموظف، وليس من سجل الحضور."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "The check-out time is from Employee Checkins, not the Attendance."
+msgstr "وقت الخروج من بصمات الموظف، وليس من سجل الحضور."

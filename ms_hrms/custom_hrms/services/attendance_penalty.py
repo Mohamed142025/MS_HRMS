@@ -11,6 +11,8 @@ from frappe.utils import cint, flt, getdate, get_datetime, get_first_day, get_la
 
 
 PENALTY_TYPES = {"Late Entry", "Early Exit"}
+# Lateness and leaving early count on submitted attendance of these statuses only.
+PENALIZED_STATUSES = ("Present", "Half Day", "Work From Home")
 
 
 def get_applicable_policy(employee, policy_name=None, as_of=None):
@@ -156,24 +158,66 @@ def _as_time(value):
 
 
 def get_attendance_rows(employee, from_date, to_date):
-	filters = {"employee": employee, "attendance_date": ["between", [from_date, to_date]]}
-	attendance_fields = ["name", "employee", "attendance_date", "shift", "in_time", "out_time"]
-	available = {field.fieldname for field in frappe.get_meta("Attendance").fields}
-	fields = [field for field in attendance_fields if field in available]
-	rows = frappe.get_all("Attendance", filters=filters, fields=fields, order_by="attendance_date asc")
+	"""The employee's attendance that penalties are worked out for, with its times."""
+	rows = read_attendance(
+		"""employee = %(employee)s and attendance_date between %(from_date)s and %(to_date)s
+		and docstatus = 1 and status in %(statuses)s""",
+		{"employee": employee, "from_date": from_date, "to_date": to_date, "statuses": PENALIZED_STATUSES},
+	)
 	for row in rows:
-		if not row.get("in_time") or not row.get("out_time"):
-			checkins = frappe.get_all(
-				"Employee Checkin",
-				filters={"employee": employee, "time": ["between", [f"{row.attendance_date} 00:00:00", f"{row.attendance_date} 23:59:59"]]},
-				fields=["time", "log_type"],
-				order_by="time asc",
-			)
-			ins = [get_datetime(item.time) for item in checkins if item.log_type == "IN"]
-			outs = [get_datetime(item.time) for item in checkins if item.log_type == "OUT"]
-			row.in_time = row.get("in_time") or (ins[0] if ins else None)
-			row.out_time = row.get("out_time") or (outs[-1] if outs else None)
+		set_missing_times(row)
 	return rows
+
+
+def read_attendance(conditions, values, for_update=False):
+	"""Locked, the rows are read as they are now, not as when the transaction began, and
+	stay so until it ends."""
+	return frappe.db.sql(
+		f"""select name, employee, attendance_date, status, docstatus, shift, in_time, out_time
+		from `tabAttendance` where {conditions}
+		order by attendance_date, name {"for update" if for_update else ""}""",
+		values,
+		as_dict=True,
+	)
+
+
+def set_missing_times(row, for_update=False):
+	"""A missing time is taken from the day's check-ins: the first IN, the last OUT.
+	times_from_checkins says which were."""
+	row.times_from_checkins = []
+	if row.in_time and row.out_time:
+		return
+	checkins = frappe.db.sql(
+		f"""select time, log_type from `tabEmployee Checkin`
+		where employee = %(employee)s and time between %(start)s and %(end)s
+		order by time {"lock in share mode" if for_update else ""}""",
+		{
+			"employee": row.employee,
+			"start": f"{row.attendance_date} 00:00:00",
+			"end": f"{row.attendance_date} 23:59:59",
+		},
+		as_dict=True,
+	)
+	ins = [get_datetime(item.time) for item in checkins if item.log_type == "IN"]
+	outs = [get_datetime(item.time) for item in checkins if item.log_type == "OUT"]
+	if not row.in_time and ins:
+		row.in_time = ins[0]
+		row.times_from_checkins.append("in_time")
+	if not row.out_time and outs:
+		row.out_time = outs[-1]
+		row.times_from_checkins.append("out_time")
+
+
+def get_times_remark(attendance):
+	"""Where the times come from, when not from the attendance, for HR to check."""
+	times = attendance.get("times_from_checkins") or []
+	if len(times) == 2:
+		return _("The check-in and check-out times are from Employee Checkins, not the Attendance.")
+	if "in_time" in times:
+		return _("The check-in time is from Employee Checkins, not the Attendance.")
+	if "out_time" in times:
+		return _("The check-out time is from Employee Checkins, not the Attendance.")
+	return None
 
 
 def calculate_penalty(policy, attendance, penalty_type, actual_minutes, shift_start, shift_end, occurrence_number=None, grace_available=True):
@@ -369,4 +413,5 @@ def _detail(employee, attendance, payroll_period, shift_type, shift_start, shift
 		"penalty_type": penalty_type,
 		"policy": policy.name,
 		**result,
+		"remarks": "\n".join(filter(None, [result.get("remarks"), get_times_remark(attendance)])) or None,
 	}

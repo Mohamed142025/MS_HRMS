@@ -10,6 +10,9 @@ from frappe.utils import flt, getdate, today
 from ms_hrms.custom_hrms.services.attendance_penalty import calculate_for_employee, get_applicable_policy
 
 
+REQUIRED_IN_DETAILS = ("employee", "attendance", "attendance_date", "payroll_period", "policy")
+
+
 class AttendancePenaltyProcessing(Document):
 	def before_cancel(self):
 		self.ignore_linked_doctypes = ["Attendance Penalty Detail"]
@@ -76,7 +79,7 @@ class AttendancePenaltyProcessing(Document):
 					row.set(fieldname, value)
 				missing = [
 					fieldname
-					for fieldname in ("employee", "attendance_date", "payroll_period", "policy")
+					for fieldname in REQUIRED_IN_DETAILS
 					if not row.get(fieldname)
 				]
 				if missing:
@@ -93,7 +96,7 @@ class AttendancePenaltyProcessing(Document):
 		for row in self.details:
 			missing = [
 				fieldname
-				for fieldname in ("employee", "attendance_date", "payroll_period", "policy")
+				for fieldname in REQUIRED_IN_DETAILS
 				if not row.get(fieldname)
 			]
 			if missing:
