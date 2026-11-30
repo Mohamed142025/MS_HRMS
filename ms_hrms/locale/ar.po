@@ -8554,3 +8554,171 @@ msgstr "{0} يوم عمل بدون شيفت: تُحسب {1} ساعات يومي�
 
 msgid "Leave Hours"
 msgstr "إجازات"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The company, period, policy and employees cannot be changed after Additional Salaries are created."
+msgstr "لا يمكن تغيير الشركة أو الفترة أو السياسة أو الموظفين بعد إنشاء الرواتب الإضافية."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The Overtime Details were cleared. Collect Overtime again."
+msgstr "تم مسح تفاصيل العمل الإضافي. اجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Create the Additional Salaries before submitting."
+msgstr "أنشئ الرواتب الإضافية قبل الاعتماد."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This overtime was paid by these Salary Slips. Cancel them first: {0}"
+msgstr "تم صرف هذا العمل الإضافي في قسائم الرواتب التالية. ألغها أولاً: {0}"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlaps approved request {0}."
+msgstr "يتداخل مع الطلب المعتمد {0}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The policy's {0} rules cover {1} of {2} hours."
+msgstr "قواعد {0} في السياسة تغطي {1} من {2} ساعة."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The employee is {0}."
+msgstr "حالة الموظف: {0}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The employee left, without a relieving date."
+msgstr "الموظف ترك العمل ولا يوجد له تاريخ ترك."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The employee left on {0}, before the period."
+msgstr "الموظف ترك العمل في {0}، قبل بداية الفترة."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The employee left on {0}, and their last salary slip {1} can no longer include this overtime."
+msgstr "الموظف ترك العمل في {0}، ولم يعد ممكناً إضافة هذا العمل الإضافي إلى آخر قسيمة راتب له {1}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overtime Policy {0} does not apply to this employee."
+msgstr "سياسة العمل الإضافي {0} لا تنطبق على هذا الموظف."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The overtime changed since it was collected. Collect Overtime again, then create the salaries."
+msgstr "تغيّر العمل الإضافي بعد جمعه. اجمعه مرة أخرى ثم أنشئ الرواتب."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overtime Changed"
+msgstr "تغيّر العمل الإضافي"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Add the missing rules to the Overtime Policy, then Collect Overtime again:"
+msgstr "أضف القواعد الناقصة إلى سياسة العمل الإضافي، ثم اجمع العمل الإضافي مرة أخرى:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Hours Without a Policy Rule"
+msgstr "ساعات بدون قاعدة في السياسة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "No check-out of a shift was found on this day, so no hours were counted."
+msgstr "لا توجد بصمة خروج مرتبطة بوردية في هذا اليوم، فلم تُحتسب أي ساعات."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This day is not a holiday in the employee's Holiday List, so only the hours outside the shift were counted."
+msgstr "هذا اليوم ليس عطلة في قائمة العطلات، فاحتُسبت الساعات خارج الوردية فقط."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "No check-in of the shift was found on this day, so only the hours after the shift were counted."
+msgstr "لا توجد بصمة دخول للوردية في هذا اليوم، فاحتُسبت الساعات بعد الوردية فقط."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Additional Salaries can only be created before the calculation is submitted."
+msgstr "لا يمكن إنشاء الرواتب الإضافية إلا قبل اعتماد الحساب."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "There is no overtime amount to pay."
+msgstr "لا يوجد مبلغ عمل إضافي للصرف."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Every approved request was already paid, by Overtime Calculation {0}."
+msgstr "كل الطلبات المعتمدة صُرفت بالفعل في حساب العمل الإضافي {0}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Without a policy rule. No salaries can be created until it is added:"
+msgstr "بدون قاعدة في السياسة. لا يمكن إنشاء الرواتب قبل إضافتها:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlapping requests, not paid until HR rejects the wrong one:"
+msgstr "طلبات متداخلة، لن تُصرف حتى ترفض الموارد البشرية الطلب الخاطئ:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Employees skipped, for HR to review:"
+msgstr "موظفون تم تخطيهم، لتراجعهم الموارد البشرية:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "To check:"
+msgstr "للمراجعة:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Already paid by another calculation, so left out:"
+msgstr "صُرفت بالفعل في حساب آخر، فلم تُضَف:"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overtime to Review"
+msgstr "عمل إضافي يحتاج مراجعة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Give the reason for rejecting the request."
+msgstr "اكتب سبب رفض الطلب."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This request is not held for an overlap in this calculation."
+msgstr "هذا الطلب غير موقوف بسبب تداخل في هذا الحساب."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This request no longer overlaps another. Collect Overtime again."
+msgstr "هذا الطلب لم يعد متداخلاً مع طلب آخر. اجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "This request was already paid."
+msgstr "تم صرف هذا الطلب بالفعل."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "These hours overlap Overtime Request {0} on {1}, from {2} to {3}."
+msgstr "هذه الساعات تتداخل مع طلب العمل الإضافي {0} بتاريخ {1}، من {2} إلى {3}."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlapping Overtime Request"
+msgstr "طلب عمل إضافي متداخل"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Review Overlapping Requests"
+msgstr "مراجعة الطلبات المتداخلة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Request to Reject"
+msgstr "الطلب المراد رفضه"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Reject Request"
+msgstr "رفض الطلب"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "The request was rejected. Collect Overtime again."
+msgstr "تم رفض الطلب. اجمع العمل الإضافي مرة أخرى."
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "To Review"
+msgstr "للمراجعة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Issue Type"
+msgstr "نوع الملاحظة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Issue"
+msgstr "الملاحظة"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Overlap"
+msgstr "تداخل"
+
+#: ms_hrms/custom_hrms/doctype/overtime_calculation
+msgid "Skipped"
+msgstr "تم تخطيه"

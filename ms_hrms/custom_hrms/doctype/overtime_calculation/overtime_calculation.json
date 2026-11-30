@@ -158,6 +158,7 @@
    "fieldname": "total_employees",
    "fieldtype": "Int",
    "label": "Total Employees",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -168,6 +169,7 @@
    "fieldname": "total_requests",
    "fieldtype": "Int",
    "label": "Total Requests",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -178,24 +180,28 @@
    "fieldname": "total_requested_hours",
    "fieldtype": "Float",
    "label": "Total Requested Hours",
+   "no_copy": 1,
    "read_only": 1
   },
   {
    "fieldname": "total_actual_hours",
    "fieldtype": "Float",
    "label": "Total Actual Hours",
+   "no_copy": 1,
    "read_only": 1
   },
   {
    "fieldname": "total_calculated_hours",
    "fieldtype": "Float",
    "label": "Total Calculated Hours",
+   "no_copy": 1,
    "read_only": 1
   },
   {
    "fieldname": "total_overtime_amount",
    "fieldtype": "Currency",
    "label": "Total Overtime Amount",
+   "no_copy": 1,
    "read_only": 1
   },
   {
@@ -207,6 +213,7 @@
    "fieldname": "overtime_details",
    "fieldtype": "Table",
    "label": "Overtime Details",
+   "no_copy": 1,
    "options": "Overtime Calculation Detail"
   },
   {
@@ -218,6 +225,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
+   "no_copy": 1,
    "options": "Draft\nCalculated\nProcessed\nCancelled",
    "read_only": 1
   },
@@ -229,12 +237,14 @@
    "fieldname": "processed_on",
    "fieldtype": "Datetime",
    "label": "Processed On",
+   "no_copy": 1,
    "read_only": 1
   },
   {
    "fieldname": "processed_by",
    "fieldtype": "Link",
    "label": "Processed By",
+   "no_copy": 1,
    "options": "User",
    "read_only": 1
   },
@@ -269,13 +279,15 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-08-23 21:02:10.846015",
+ "modified": "2026-11-30 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Custom Hrms",
  "name": "Overtime Calculation",
  "owner": "Administrator",
  "permissions": [
   {
+   "amend": 1,
+   "cancel": 1,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -284,6 +296,20 @@
    "read": 1,
    "report": 1,
    "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
    "share": 1,
    "submit": 1,
    "write": 1

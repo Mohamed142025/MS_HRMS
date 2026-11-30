@@ -6,7 +6,13 @@ from unittest.mock import patch
 import frappe
 from frappe.tests import UnitTestCase
 
-from ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation import OvertimeCalculation
+from ms_hrms.custom_hrms.doctype.overtime_calculation import overtime_calculation
+from ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation import (
+	OvertimeCalculation,
+	get_overlapping_requests,
+	get_paid_requests,
+	get_rows_to_compare,
+)
 
 EMPLOYEE = "_Test Overtime Employee"
 DAY = "2026-10-28"
@@ -157,3 +163,117 @@ class UnitTestOvertimeCalculation(UnitTestCase):
 		request = ("08:00:00", "18:00:00")
 		actual_hours = self.check(request, "08:42:00", "17:18:00", 0.6)
 		self.assertEqual(self.get_calculated_hours(*request, actual_hours), 0.6)
+
+	# Weekly Off and Public Holiday
+
+	def get_day_off_hours(self, holiday):
+		self.add_checkin("IN", "09:30:00")
+		self.add_checkin("OUT", "17:30:00")
+		request = self.get_request("09:00:00", "18:00:00")
+		request.overtime_type = "Weekly Off"
+		with (
+			patch.object(overtime_calculation, "get_holiday_list_for_employee", return_value="List"),
+			patch.object(overtime_calculation, "is_holiday", return_value=holiday),
+		):
+			return (
+				OvertimeCalculation.calculate_actual_hours(request),
+				OvertimeCalculation.get_day_off_note(request),
+			)
+
+	def test_all_hours_count_on_a_holiday(self):
+		self.assertEqual(self.get_day_off_hours(holiday=True), (8, None))
+
+	def test_only_hours_outside_the_shift_count_when_not_a_holiday(self):
+		hours, note = self.get_day_off_hours(holiday=False)
+		self.assertEqual(hours, 0.5)
+		self.assertTrue(note)
+
+	# Paid once
+
+	def add_request(self, from_time, to_time, date=DAY, status="Approved", docstatus=0):
+		request = frappe.new_doc("Overtime Request")
+		request.update(
+			{
+				"name": frappe.generate_hash(length=10),
+				"employee": EMPLOYEE,
+				"overtime_date": date,
+				"from_time": from_time,
+				"to_time": to_time,
+				"status": status,
+				"docstatus": docstatus,
+			}
+		)
+		request.db_insert()
+		return frappe.get_doc("Overtime Request", request.name)
+
+	def test_overlapping_requests(self):
+		first = self.add_request("17:00:00", "19:00:00")
+		second = self.add_request("18:00:00", "20:00:00")
+		touching = self.add_request("20:00:00", "21:00:00")
+		night = self.add_request("23:00:00", "01:00:00")
+		next_day = self.add_request("00:30:00", "02:00:00", date=NEXT_DAY)
+		self.add_request("17:00:00", "21:00:00", status="Rejected")
+		self.add_request("17:00:00", "21:00:00", docstatus=2)
+		self.assertEqual(
+			get_overlapping_requests([first, second, touching, night]),
+			{
+				first.name: [second.name],
+				second.name: [first.name],
+				# With a request that is not being collected.
+				night.name: [next_day.name],
+			},
+		)
+
+	def test_paid_requests(self):
+		def add(doctype, **values):
+			doc = frappe.new_doc(doctype)
+			doc.update({"name": frappe.generate_hash(length=10), **values})
+			doc.db_insert()
+
+		def add_calculation(request, docstatus, amount=100):
+			calculation = frappe.generate_hash(length=10)
+			add(
+				"Overtime Calculation Detail",
+				parent=calculation,
+				parenttype="Overtime Calculation",
+				parentfield="overtime_details",
+				employee=EMPLOYEE,
+				overtime_request=request,
+				overtime_amount=amount,
+				processed=1,
+			)
+			add(
+				"Additional Salary",
+				employee=EMPLOYEE,
+				ref_doctype="Overtime Calculation",
+				ref_docname=calculation,
+				docstatus=docstatus,
+			)
+			return calculation
+
+		draft = add_calculation("_Test Draft", 0)
+		submitted = add_calculation("_Test Submitted", 1)
+		add_calculation("_Test Cancelled", 2)
+		add_calculation("_Test Nothing Paid", 1, amount=0)
+		self.assertEqual(
+			get_paid_requests(
+				["_Test Draft", "_Test Submitted", "_Test Cancelled", "_Test Nothing Paid", "_Test New"]
+			),
+			{"_Test Draft": draft, "_Test Submitted": submitted},
+		)
+
+	def test_rows_compare_what_is_paid(self):
+		row = frappe._dict(overtime_request="R", overtime_date=DAY, overtime_amount=100, issue_type=None)
+		self.assertEqual(
+			get_rows_to_compare([row]), get_rows_to_compare([frappe._dict(row, issue_type="", issue="x")])
+		)
+		for change in ({"overtime_amount": 100.01}, {"issue_type": "Overlap"}, {"salary_component": "C"}):
+			self.assertNotEqual(
+				get_rows_to_compare([row]), get_rows_to_compare([frappe._dict(row, **change)])
+			)
+
+	def test_salary_component_is_where_overtime_is_paid(self):
+		policy = frappe._dict(salary_component="Overtime", calculation_salary_component="Basic")
+		doc = frappe.new_doc("Overtime Calculation")
+		with patch.object(frappe, "get_cached_doc", return_value=policy):
+			self.assertEqual(doc.get_salary_component(), "Overtime")

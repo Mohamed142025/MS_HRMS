@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, get_datetime, now_datetime
+from frappe.utils import add_days, formatdate, format_time, get_datetime, getdate, now_datetime
 
 
 class OvertimeRequest(Document):
@@ -102,6 +102,7 @@ class OvertimeRequest(Document):
         self.validate_time_range()
 
         self.calculate_requested_hours()
+        self.validate_overlap()
 
         # ---------------------------------------------------------------------
         # Approval
@@ -527,6 +528,85 @@ class OvertimeRequest(Document):
         )
 
     # =========================================================================
+    # Overlap
+    # =========================================================================
+
+    def validate_overlap(self):
+        """
+        The same hours are requested and approved once.
+
+        Checked when the request is made, its employee or times change,
+        or it is put back to waiting: against requests waiting or
+        approved. When it is approved: against approved ones, so of two
+        older requests that overlap one can still be approved.
+        """
+
+        if self.status in (self.STATUS_REJECTED, self.STATUS_CANCELLED):
+            return
+
+        previous = self.get_doc_before_save()
+
+        if (
+            not previous
+            or previous.employee != self.employee
+            or get_request_period(previous) != get_request_period(self)
+            or previous.status in (self.STATUS_REJECTED, self.STATUS_CANCELLED)
+        ):
+            statuses = [
+                self.STATUS_DRAFT,
+                self.STATUS_PENDING_APPROVAL,
+                self.STATUS_APPROVED,
+            ]
+        elif (
+            self.status == self.STATUS_APPROVED
+            and previous.status != self.STATUS_APPROVED
+        ):
+            statuses = [self.STATUS_APPROVED]
+        else:
+            return
+
+        # One at a time for the employee, so two sent together (a double
+        # tap in the app) do not both pass.
+        frappe.db.get_value("Employee", self.employee, "name", for_update=True)
+
+        period = get_request_period(self)
+        others = frappe.db.sql(
+            """select name, overtime_date, from_time, to_time
+            from `tabOvertime Request`
+            where employee = %(employee)s and name != %(name)s
+            and docstatus < 2 and status in %(statuses)s
+            and from_time is not null and to_time is not null
+            and overtime_date between %(from_date)s and %(to_date)s
+            order by overtime_date, from_time for update""",
+            {
+                "employee": self.employee,
+                "name": self.name or "",
+                "statuses": statuses,
+                # A request can run past midnight.
+                "from_date": add_days(getdate(self.overtime_date), -1),
+                "to_date": add_days(getdate(self.overtime_date), 1),
+            },
+            as_dict=True,
+        )
+
+        for other in others:
+
+            if periods_overlap(period, get_request_period(other)):
+
+                frappe.throw(
+                    _(
+                        "These hours overlap Overtime Request {0} "
+                        "on {1}, from {2} to {3}."
+                    ).format(
+                        frappe.bold(other.name),
+                        formatdate(other.overtime_date),
+                        format_time(other.from_time),
+                        format_time(other.to_time),
+                    ),
+                    title=_("Overlapping Overtime Request"),
+                )
+
+    # =========================================================================
     # Status Authorization
     # =========================================================================
 
@@ -547,6 +627,17 @@ class OvertimeRequest(Document):
 
         if not self.has_value_changed(
             self.STATUS_FIELD
+        ):
+            return
+
+        # ---------------------------------------------------------------------
+        # HR's review of overlapping requests, already checked
+        # (overtime_calculation.reject_overlapping_request)
+        # ---------------------------------------------------------------------
+
+        if (
+            self.flags.hr_review
+            and self.get(self.STATUS_FIELD) == self.STATUS_REJECTED
         ):
             return
 
@@ -901,6 +992,27 @@ def get_user_employee():
     return {
         "employee": employee or None
     }
+
+def get_request_period(request):
+    """
+    When the request's overtime starts and ends. One that ends before
+    it starts runs past midnight.
+    """
+
+    start = get_datetime(f"{request.overtime_date} {request.from_time}")
+    end = get_datetime(f"{request.overtime_date} {request.to_time}")
+
+    if end < start:
+        end = add_days(end, 1)
+
+    return start, end
+
+
+def periods_overlap(first, second):
+    """Whether two periods share any time; one may start as the other ends."""
+
+    return first[0] < second[1] and second[0] < first[1]
+
 
 def get_employee_cost_center(employee, company=None):
     """

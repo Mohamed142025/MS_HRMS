@@ -7,15 +7,108 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import (
     add_days,
+    escape_html,
     flt,
+    formatdate,
     get_datetime,
     get_time,
     getdate,
     now_datetime,
 )
+from frappe.utils.nestedset import get_descendants_of
+
+from erpnext.setup.doctype.holiday_list.holiday_list import is_holiday
+from hrms.utils.holiday_list import get_holiday_list_for_employee
+
+from ms_hrms.custom_hrms.doctype.overtime_request.overtime_request import (
+    get_request_period,
+    periods_overlap,
+)
+
+# What a detail row says of its request, when it is not simply paid (Issue Type):
+# - Overlap: approved for the same hours as another of the employee's; not paid until
+#   HR rejects the wrong one (reject_overlapping_request).
+# - Skipped: the employee cannot be paid here; the other employees are.
+# - Policy: the policy has no rule for some of its hours; no Additional Salary is
+#   created until it has.
+# - Note: paid, with something to know.
+ISSUE_OVERLAP = "Overlap"
+ISSUE_SKIPPED = "Skipped"
+ISSUE_POLICY = "Policy"
+ISSUE_NOTE = "Note"
+
+DAYS_OFF = ("Weekly Off", "Public Holiday")
+
+# The field that Apply To names.
+TARGET_FIELDS = {
+    "Department": "department",
+    "Designation": "designation",
+    "Employee Group": "employee_group",
+    "Employee": "employee",
+}
 
 
 class OvertimeCalculation(Document):
+
+    def insert(self, *args, **kwargs):
+        """A new calculation starts empty, a copy or an amendment too: the details and
+        salaries of the one it was made from are not its own. Done before the links are
+        checked, as an amendment's would be to cancelled Additional Salaries."""
+
+        self.set(self.DETAIL_TABLE, [])
+        self.status = self.STATUS_DRAFT
+        self.processed_by = None
+        self.processed_on = None
+
+        return super().insert(*args, **kwargs)
+
+    def before_validate(self):
+        """Details belong to what they were collected for: when that changes they are
+        cleared, and once Additional Salaries exist it cannot change."""
+
+        previous = self.get_doc_before_save()
+
+        if not previous or self.get_inputs() == previous.get_inputs():
+            return
+
+        if (
+            previous.status == self.STATUS_PROCESSED
+            or self.get_additional_salary_count()
+        ):
+            frappe.throw(
+                _(
+                    "The company, period, policy and employees cannot be changed "
+                    "after Additional Salaries are created."
+                )
+            )
+
+        if self.overtime_details:
+            self.set(self.DETAIL_TABLE, [])
+            frappe.msgprint(
+                _("The Overtime Details were cleared. Collect Overtime again."),
+                indicator="orange",
+                alert=True,
+            )
+
+        self.status = self.STATUS_DRAFT
+
+    def get_inputs(self):
+        return (
+            self.company,
+            self.payroll_period,
+            self.overtime_policy,
+            self.apply_to,
+            self.get(TARGET_FIELDS.get(self.apply_to) or "") or None,
+        )
+
+    def before_submit(self):
+        if (
+            self.status != self.STATUS_PROCESSED
+            or not self.get_additional_salary_count()
+        ):
+            frappe.throw(
+                _("Create the Additional Salaries before submitting.")
+            )
 
     def on_submit(self):
 
@@ -29,33 +122,59 @@ class OvertimeCalculation(Document):
                     salary.name,
                 ).submit()
 
-    def on_cancel(self):
+    def before_cancel(self):
+        """Salaries already paid by a submitted Salary Slip stay: cancelled here, their
+        requests could be collected and paid again."""
 
-        additional_salaries = frappe.get_all(
-            "Additional Salary",
-            filters={
-                "ref_doctype": "Overtime Calculation",
-                "ref_docname": self.name,
-                "docstatus": ["!=", 2],
-            },
-            fields=["name", "docstatus"],
-            limit_page_length=0,
-        )
-
-        submitted_salaries = [
+        salaries = [
             salary.name
-            for salary in additional_salaries
-            if salary.docstatus == 1
+            for salary in self.get_connected_additional_salaries()
         ]
 
-        if submitted_salaries:
+        if not salaries:
+            return
+
+        slips = frappe.db.sql(
+            """select distinct slip.name
+            from `tabSalary Detail` detail
+            join `tabSalary Slip` slip on slip.name = detail.parent
+            where detail.parenttype = 'Salary Slip'
+            and detail.additional_salary in %(salaries)s
+            and slip.docstatus = 1
+            order by slip.name""",
+            {"salaries": salaries},
+            pluck=True,
+        )
+
+        if slips:
+            frappe.throw(
+                _(
+                    "This overtime was paid by these Salary Slips. "
+                    "Cancel them first: {0}"
+                ).format(
+                    frappe.bold(", ".join(slips))
+                )
+            )
+
+    def on_cancel(self):
+        """Its Additional Salaries go with it, with the permission to cancel it: the
+        submitted ones are cancelled, and drafts deleted so they cannot be submitted
+        later."""
+
+        additional_salaries = self.get_connected_additional_salaries()
+
+        if additional_salaries:
+
             frappe.msgprint(
                 _(
                     "The following Additional Salary records "
                     "will be cancelled: {0}"
                 ).format(
                     frappe.bold(
-                        ", ".join(submitted_salaries)
+                        ", ".join(
+                            salary.name
+                            for salary in additional_salaries
+                        )
                     )
                 ),
                 title=_("Linked Documents Cancellation"),
@@ -65,12 +184,25 @@ class OvertimeCalculation(Document):
         for salary in additional_salaries:
 
             if salary.docstatus == 1:
+
                 additional_salary = frappe.get_doc(
                     "Additional Salary",
                     salary.name,
                 )
+
                 additional_salary.flags.ignore_links = True
+                additional_salary.flags.ignore_permissions = True
                 additional_salary.cancel()
+
+            else:
+
+                frappe.delete_doc(
+                    "Additional Salary",
+                    salary.name,
+                    ignore_permissions=True,
+                )
+
+        self.db_set("status", self.STATUS_CANCELLED)
 
     # =========================================================================
     # Constants
@@ -653,16 +785,18 @@ class OvertimeCalculation(Document):
 
     def get_target_employees(self):
 
+        # Whatever their status: those who left during the period are paid, and the
+        # others are listed as skipped (get_employee_issue).
         filters = {
             "company": self.company,
-            "status": "Active",
         }
 
         if self.apply_to == self.APPLY_DEPARTMENT:
 
-            filters["department"] = (
-                self.department
-            )
+            filters["department"] = [
+                "in",
+                get_departments(self.department),
+            ]
 
         elif self.apply_to == self.APPLY_DESIGNATION:
 
@@ -780,6 +914,235 @@ class OvertimeCalculation(Document):
         )
 
     # =========================================================================
+    # Details
+    # =========================================================================
+
+    def get_details(self, for_update=False):
+        """The detail rows as they are now, and the requests left out because another
+        calculation pays them (request: that calculation). Collecting saves the rows;
+        creating the salaries works them out again, to pay nothing out of date."""
+
+        requests = self.collect_overtime_requests()
+        paid = get_paid_requests(
+            [request.name for request in requests],
+            for_update,
+        )
+        requests = [
+            request
+            for request in requests
+            if request.name not in paid
+        ]
+
+        overlaps = get_overlapping_requests(requests)
+        policy = frappe.get_cached_doc(
+            "Overtime Policy",
+            self.overtime_policy,
+        )
+        salary_component = self.get_salary_component()
+        employee_issues = {}
+        rows = []
+
+        for request in requests:
+
+            if request.employee not in employee_issues:
+                employee_issues[request.employee] = (
+                    self.get_employee_issue(request.employee, policy)
+                )
+
+            actual_hours = flt(self.calculate_actual_hours(request))
+
+            row = frappe._dict(
+                employee=request.employee,
+                employee_name=request.employee_name,
+                department=request.department,
+                designation=request.designation,
+                overtime_request=request.name,
+                overtime_type=request.overtime_type,
+                overtime_date=request.overtime_date,
+                from_time=request.from_time,
+                to_time=request.to_time,
+                requested_hours=flt(request.requested_hours),
+                actual_hours=actual_hours,
+                dvertime_duration=round(actual_hours * 3600),
+                calculated_hours=0,
+                multiplier=0,
+                hourly_rate=0,
+                overtime_amount=0,
+                salary_component=salary_component,
+                processed=0,
+                issue_type=None,
+                issue=None,
+            )
+            rows.append(row)
+
+            if employee_issues[request.employee]:
+                row.issue_type = ISSUE_SKIPPED
+                row.issue = employee_issues[request.employee]
+                continue
+
+            if request.name in overlaps:
+                row.issue_type = ISSUE_OVERLAP
+                row.issue = _("Overlaps approved request {0}.").format(
+                    ", ".join(overlaps[request.name])
+                )
+                continue
+
+            payable_hours = self.apply_policy_limits_and_rounding(
+                actual_hours,
+                policy,
+            )
+
+            if payable_hours > 0:
+
+                (
+                    row.calculated_hours,
+                    row.overtime_amount,
+                    row.multiplier,
+                    row.hourly_rate,
+                ) = self.calculate_request_amount(
+                    request,
+                    actual_hours,
+                )
+
+                if round(payable_hours - row.calculated_hours, 2) > 0:
+                    row.issue_type = ISSUE_POLICY
+                    row.issue = _(
+                        "The policy's {0} rules cover {1} of {2} hours."
+                    ).format(
+                        _(request.overtime_type),
+                        row.calculated_hours,
+                        payable_hours,
+                    )
+                    continue
+
+            note = self.get_day_off_note(request)
+
+            if note:
+                row.issue_type = ISSUE_NOTE
+                row.issue = note
+
+        return rows, paid
+
+    def get_employee_issue(self, employee, policy):
+        """Why this employee is not paid by this calculation, or None."""
+
+        row = frappe.db.get_value(
+            "Employee",
+            employee,
+            [
+                "name",
+                "status",
+                "relieving_date",
+                "department",
+                "designation",
+            ],
+            as_dict=True,
+        )
+
+        if row.status not in ("Active", "Left"):
+            return _("The employee is {0}.").format(_(row.status))
+
+        relieving_date = (
+            getdate(row.relieving_date)
+            if row.relieving_date
+            else None
+        )
+
+        if row.status == "Left" and not relieving_date:
+            return _("The employee left, without a relieving date.")
+
+        if relieving_date and relieving_date < getdate(self.from_date):
+            return _("The employee left on {0}, before the period.").format(
+                formatdate(relieving_date)
+            )
+
+        if relieving_date and relieving_date < getdate(self.to_date):
+
+            # Paid on the relieving date, by the salary slip that covers it: one
+            # still to be made or in draft.
+            slips = frappe.get_all(
+                "Salary Slip",
+                filters={
+                    "employee": employee,
+                    "docstatus": ["<", 2],
+                    "end_date": [">=", relieving_date],
+                },
+                fields=["name", "start_date", "docstatus"],
+                order_by="docstatus desc, end_date desc",
+            )
+
+            if slips and (
+                slips[0].docstatus == 1
+                or all(
+                    getdate(slip.start_date) > relieving_date
+                    for slip in slips
+                )
+            ):
+                return _(
+                    "The employee left on {0}, and their last salary slip {1} "
+                    "can no longer include this overtime."
+                ).format(
+                    formatdate(relieving_date),
+                    slips[0].name,
+                )
+
+        if not policy_covers(policy, row):
+            return _("Overtime Policy {0} does not apply to this employee.").format(
+                policy.name
+            )
+
+        return None
+
+    def get_payroll_date(self, employee):
+        """The end of the period, or when the employee left if earlier."""
+
+        relieving_date = frappe.db.get_value(
+            "Employee",
+            employee,
+            "relieving_date",
+        )
+
+        if relieving_date and getdate(relieving_date) < getdate(self.to_date):
+            return getdate(relieving_date)
+
+        return getdate(self.to_date)
+
+    def validate_details_are_current(self):
+        """Nothing that decides the pay (requests, check-ins, employees, salaries, the
+        policy) changed since the details were collected."""
+
+        rows, _paid = self.get_details(for_update=True)
+
+        if get_rows_to_compare(rows) != get_rows_to_compare(
+            self.overtime_details
+        ):
+            frappe.throw(
+                _(
+                    "The overtime changed since it was collected. "
+                    "Collect Overtime again, then create the salaries."
+                ),
+                title=_("Overtime Changed"),
+            )
+
+    def validate_policy_covers_details(self):
+
+        issues = [
+            row
+            for row in self.overtime_details
+            if row.get("issue_type") == ISSUE_POLICY
+        ]
+
+        if issues:
+            frappe.throw(
+                _(
+                    "Add the missing rules to the Overtime Policy, "
+                    "then Collect Overtime again:"
+                )
+                + format_issues(issues),
+                title=_("Hours Without a Policy Rule"),
+            )
+
+    # =========================================================================
     # Calculate Actual Hours
     # =========================================================================
 
@@ -799,7 +1162,7 @@ class OvertimeCalculation(Document):
                 ],
                 "log_type": "OUT",
             },
-            fields=["time", "shift_start", "shift_end"],
+            fields=["time", "shift", "shift_start", "shift_end"],
             order_by="time desc",
             limit_page_length=20,
         )
@@ -831,6 +1194,58 @@ class OvertimeCalculation(Document):
             "time",
             order_by="time asc",
         )
+
+    @staticmethod
+    def is_day_off(request, shift=None):
+        """Whether a Weekly Off or Public Holiday request is on a holiday, by the list
+        attendance goes by: the shift's, else the employee's. The employee chooses the
+        type, so it alone does not make the day one; nor does a half holiday."""
+
+        if request.overtime_type not in DAYS_OFF:
+            return False
+
+        date = getdate(request.overtime_date)
+        holiday_list = (
+            shift and frappe.get_cached_value("Shift Type", shift, "holiday_list")
+        ) or get_holiday_list_for_employee(
+            request.employee,
+            raise_exception=False,
+            as_on=date,
+        )
+
+        return is_holiday(holiday_list, date)
+
+    @classmethod
+    def get_day_off_note(cls, request):
+        """Why a Weekly Off or Public Holiday request was not counted in full, or None."""
+
+        if request.overtime_type not in DAYS_OFF:
+            return None
+
+        check_out = cls.get_actual_check_out(
+            request.employee,
+            getdate(request.overtime_date),
+        )
+
+        if not check_out:
+            return _("No check-out of a shift was found on this day, so no hours were counted.")
+
+        if not cls.is_day_off(request, check_out.shift):
+            return _(
+                "This day is not a holiday in the employee's Holiday List, so only the "
+                "hours outside the shift were counted."
+            )
+
+        if not cls.get_first_check_in(
+            request.employee,
+            get_datetime(check_out.shift_start),
+        ):
+            return _(
+                "No check-in of the shift was found on this day, so only the hours "
+                "after the shift were counted."
+            )
+
+        return None
 
     @staticmethod
     def get_shift_end(employee, overtime_date):
@@ -881,7 +1296,8 @@ class OvertimeCalculation(Document):
     @classmethod
     def calculate_actual_hours(cls, request):
         """The request's hours worked outside the shift, before its start and after its end,
-        within the employee's first IN and last OUT. Without an IN, only those after it."""
+        within the employee's first IN and last OUT. Without an IN, only those after it.
+        On a day off (is_day_off) there are no shift hours to leave out: all of them."""
 
         if (
             not request.overtime_date
@@ -935,7 +1351,13 @@ class OvertimeCalculation(Document):
                 shift_start,
             )
 
-            if check_in:
+            if check_in and cls.is_day_off(request, check_out.shift):
+                worked_start = max(start, get_datetime(check_in))
+                hours = max(
+                    (overtime_end - worked_start).total_seconds() / 3600,
+                    0,
+                )
+            elif check_in:
                 early_start = max(start, get_datetime(check_in))
                 early_end = min(end, shift_start, actual_end)
                 hours += max(
@@ -1018,18 +1440,9 @@ class OvertimeCalculation(Document):
 
             rules.append(rule)
 
+        # Hours without a rule are not paid; get_details reports them.
         if not rules:
-
-            frappe.throw(
-                _(
-                    "No active Overtime Policy Rule exists "
-                    "for Overtime Type {0}."
-                ).format(
-                    frappe.bold(
-                        request.overtime_type
-                    )
-                )
-            )
+            return 0, 0, 0, 0
 
         rules.sort(
             key=lambda row: flt(
@@ -1396,11 +1809,16 @@ class OvertimeCalculation(Document):
             self.overtime_policy,
         )
 
-        return (
-            self.get_calculation_salary_component(
-                policy
+        # Where the overtime is paid. The Calculation Salary Component is only what
+        # the hourly rate comes from.
+        if not policy.salary_component:
+            frappe.throw(
+                _(
+                    "Please configure Salary Component in Overtime Policy before processing."
+                )
             )
-        )
+
+        return policy.salary_component
 
     # =========================================================================
     # Check Existing Additional Salaries
@@ -1670,9 +2088,26 @@ class OvertimeCalculation(Document):
             "write"
         )
 
+        # One at a time: a second click waits here, then finds it processed.
+        status = frappe.db.get_value(
+            "Overtime Calculation",
+            self.name,
+            "status",
+            for_update=True,
+        )
+
         self.reload()
 
-        if self.status != self.STATUS_CALCULATED:
+        if self.docstatus != 0:
+
+            frappe.throw(
+                _(
+                    "Additional Salaries can only be created "
+                    "before the calculation is submitted."
+                )
+            )
+
+        if status != self.STATUS_CALCULATED or self.status != self.STATUS_CALCULATED:
 
             frappe.throw(
                 _(
@@ -1686,6 +2121,16 @@ class OvertimeCalculation(Document):
             frappe.throw(
                 _("There are no Overtime Details.")
             )
+
+        self.validate_no_existing_additional_salaries(
+            {
+                row.employee
+                for row in self.overtime_details
+            }
+        )
+        self.validate()
+        self.validate_details_are_current()
+        self.validate_policy_covers_details()
 
         salary_component = (
             self.get_salary_component()
@@ -1718,20 +2163,8 @@ class OvertimeCalculation(Document):
         if not grouped:
 
             frappe.throw(
-                _(
-                    "All Overtime Details have already "
-                    "been processed."
-                )
+                _("There is no overtime amount to pay.")
             )
-
-        # =====================================================================
-        # IMPORTANT
-        # Check ALL employees BEFORE creating anything
-        # =====================================================================
-
-        self.validate_no_existing_additional_salaries(
-            grouped.keys()
-        )
 
         created = {}
 
@@ -1751,7 +2184,9 @@ class OvertimeCalculation(Document):
                         amount,
                         2,
                     ),
-                    "payroll_date": self.to_date,
+                    "payroll_date": self.get_payroll_date(
+                        employee
+                    ),
                     "overwrite_salary_structure_amount": 0,
 
                     # ---------------------------------------------------------
@@ -1780,7 +2215,9 @@ class OvertimeCalculation(Document):
             if row.employee not in created:
                 continue
 
-            if row.processed:
+            # Rows not paid (their issue says why) stay unprocessed, so another
+            # calculation can still pay them.
+            if row.processed or flt(row.overtime_amount) <= 0:
                 continue
 
             row.processed = 1
@@ -1810,6 +2247,292 @@ class OvertimeCalculation(Document):
         return list(
             created.values()
         )
+
+
+# =============================================================================
+# Helpers
+# =============================================================================
+
+
+def get_departments(department):
+    """The department and the ones under it."""
+
+    return [
+        department,
+        *get_descendants_of(
+            "Department",
+            department,
+            ignore_permissions=True,
+        ),
+    ]
+
+
+def policy_covers(policy, employee):
+    """Whether the policy's Apply To includes the employee (their name, department and
+    designation)."""
+
+    if policy.apply_to == "Department":
+        return employee.department in get_departments(policy.department)
+
+    if policy.apply_to == "Designation":
+        return employee.designation == policy.designation
+
+    if policy.apply_to == "Employee Group":
+        return bool(
+            frappe.db.exists(
+                "Employee Group Table",
+                {
+                    "parenttype": "Employee Group",
+                    "parent": policy.employee_group,
+                    "employee": employee.name,
+                },
+            )
+        )
+
+    if policy.apply_to == "Employee":
+        return employee.name == policy.employee
+
+    return True
+
+
+def get_paid_requests(requests, for_update=False):
+    """Those of these requests a calculation pays, with that calculation: processed, and
+    its employee's Additional Salary not cancelled. Locked, they are read as they are
+    now, after any calculation creating its salaries meanwhile."""
+
+    if not requests:
+        return {}
+
+    values = {"requests": sorted(requests)}
+    lock = "for update" if for_update else ""
+
+    if for_update:
+        frappe.db.sql(
+            """select name from `tabOvertime Request`
+            where name in %(requests)s order by name for update""",
+            values,
+        )
+
+    return dict(
+        frappe.db.sql(
+            f"""select detail.overtime_request, detail.parent
+            from `tabOvertime Calculation Detail` detail
+            join `tabAdditional Salary` salary
+                on salary.ref_doctype = 'Overtime Calculation'
+                and salary.ref_docname = detail.parent
+                and salary.employee = detail.employee
+                and salary.docstatus < 2
+            where detail.parenttype = 'Overtime Calculation'
+            and detail.processed = 1
+            and detail.overtime_amount > 0
+            and detail.overtime_request in %(requests)s
+            {lock}""",
+            values,
+        )
+    )
+
+
+def get_overlapping_requests(requests):
+    """Those of these requests approved for the same hours as others of their employee's,
+    collected here or not, with the others' names."""
+
+    if not requests:
+        return {}
+
+    dates = [getdate(request.overtime_date) for request in requests]
+    approved = frappe.get_all(
+        "Overtime Request",
+        filters={
+            "employee": ["in", list({request.employee for request in requests})],
+            "status": OvertimeCalculation.APPROVED_STATUS,
+            "docstatus": ["<", 2],
+            # A request can run past midnight.
+            "overtime_date": [
+                "between",
+                [add_days(min(dates), -1), add_days(max(dates), 1)],
+            ],
+        },
+        fields=["name", "employee", "overtime_date", "from_time", "to_time"],
+        order_by="name asc",
+        limit_page_length=0,
+    )
+
+    by_employee = {}
+
+    for row in approved:
+        if row.from_time is not None and row.to_time is not None:
+            row.period = get_request_period(row)
+            by_employee.setdefault(row.employee, []).append(row)
+
+    periods = {
+        row.name: row.period
+        for rows in by_employee.values()
+        for row in rows
+    }
+    overlaps = {}
+
+    for request in requests:
+
+        if request.name not in periods:
+            continue
+
+        others = [
+            row.name
+            for row in by_employee[request.employee]
+            if row.name != request.name
+            and periods_overlap(periods[request.name], row.period)
+        ]
+
+        if others:
+            overlaps[request.name] = others
+
+    return overlaps
+
+
+def get_rows_to_compare(rows):
+    """What the details pay, for validate_details_are_current."""
+
+    return sorted(
+        (
+            row.overtime_request or "",
+            row.employee or "",
+            row.overtime_type or "",
+            str(getdate(row.overtime_date)),
+            row.salary_component or "",
+            row.get("issue_type") or "",
+            f"{flt(row.actual_hours):.2f}",
+            f"{flt(row.calculated_hours):.2f}",
+            f"{flt(row.overtime_amount):.2f}",
+        )
+        for row in rows
+    )
+
+
+def format_issues(rows):
+
+    return "<ul>{0}</ul>".format(
+        "".join(
+            "<li>{0} - {1}: {2}</li>".format(
+                escape_html(row.employee_name or row.employee),
+                escape_html(row.overtime_request),
+                escape_html(row.get("issue") or ""),
+            )
+            for row in rows
+        )
+    )
+
+
+def show_issues(rows, paid):
+    """After collecting: what is not simply paid, for HR to review."""
+
+    titles = {
+        ISSUE_POLICY: _(
+            "Without a policy rule. No salaries can be created until it is added:"
+        ),
+        ISSUE_OVERLAP: _(
+            "Overlapping requests, not paid until HR rejects the wrong one:"
+        ),
+        ISSUE_SKIPPED: _("Employees skipped, for HR to review:"),
+        ISSUE_NOTE: _("To check:"),
+    }
+    parts = []
+
+    for issue_type, title in titles.items():
+
+        issues = [
+            row
+            for row in rows
+            if row.get("issue_type") == issue_type
+        ]
+
+        if issues:
+            parts.append(
+                f"<b>{title}</b>" + format_issues(issues)
+            )
+
+    if paid:
+        parts.append(
+            "<b>{0}</b><ul>{1}</ul>".format(
+                _("Already paid by another calculation, so left out:"),
+                "".join(
+                    f"<li>{escape_html(request)}: {escape_html(calculation)}</li>"
+                    for request, calculation in sorted(paid.items())
+                ),
+            )
+        )
+
+    if parts:
+        frappe.msgprint(
+            "".join(parts),
+            title=_("Overtime to Review"),
+            indicator="orange",
+        )
+
+
+# =============================================================================
+# Review Overlapping Requests
+# =============================================================================
+
+
+@frappe.whitelist(methods=["POST"])
+def reject_overlapping_request(name, request, reason):
+    """HR's review of requests approved for the same hours: reject the wrong one, which
+    its approver no longer can. Only a request this calculation holds for an overlap
+    that is still there, and not paid; a submitted one is cancelled. Collecting again
+    then pays the other."""
+
+    doc = frappe.get_doc("Overtime Calculation", name)
+    doc.check_permission("write")
+
+    reason = (reason or "").strip()
+
+    if not reason:
+        frappe.throw(_("Give the reason for rejecting the request."))
+
+    if not any(
+        row.overtime_request == request
+        and row.get("issue_type") == ISSUE_OVERLAP
+        for row in doc.overtime_details
+    ):
+        frappe.throw(_("This request is not held for an overlap in this calculation."))
+
+    # Both of an overlap could otherwise be rejected at once, by two users.
+    employee = frappe.db.get_value("Overtime Request", request, "employee")
+    frappe.db.get_value("Employee", employee, "name", for_update=True)
+
+    overtime_request = frappe.get_doc(
+        "Overtime Request",
+        request,
+        for_update=True,
+    )
+
+    if (
+        overtime_request.status != OvertimeCalculation.APPROVED_STATUS
+        or overtime_request.docstatus == 2
+        or not get_overlapping_requests([overtime_request])
+    ):
+        frappe.throw(
+            _("This request no longer overlaps another. Collect Overtime again.")
+        )
+
+    if get_paid_requests([request], for_update=True):
+        frappe.throw(_("This request was already paid."))
+
+    overtime_request.flags.ignore_permissions = True
+
+    if overtime_request.docstatus == 1:
+        overtime_request.add_comment("Comment", escape_html(reason))
+        overtime_request.flags.ignore_links = True
+        overtime_request.cancel()
+    else:
+        overtime_request.flags.hr_review = True
+        # An old request may lack a field made mandatory since.
+        overtime_request.flags.ignore_mandatory = True
+        overtime_request.status = overtime_request.STATUS_REJECTED
+        overtime_request.approval_remarks = reason
+        overtime_request.save()
+
+    return True
 
 
 # =============================================================================
@@ -1921,24 +2644,21 @@ def build_details(name):
 
     doc.validate()
 
-    # =========================================================================
-    # Clear Old Details
-    # =========================================================================
+    rows, paid = doc.get_details()
 
-    doc.set(
-        OvertimeCalculation.DETAIL_TABLE,
-        []
-    )
+    if not rows:
 
-    # =========================================================================
-    # Collect Requests
-    # =========================================================================
-
-    requests = (
-        doc.collect_overtime_requests()
-    )
-
-    if not requests:
+        if paid:
+            frappe.throw(
+                _(
+                    "Every approved request was already paid, "
+                    "by Overtime Calculation {0}."
+                ).format(
+                    frappe.bold(
+                        ", ".join(sorted(set(paid.values())))
+                    )
+                )
+            )
 
         frappe.throw(
             _(
@@ -1948,129 +2668,15 @@ def build_details(name):
             )
         )
 
-    # =========================================================================
-    # Process Requests
-    # =========================================================================
+    doc.set(
+        OvertimeCalculation.DETAIL_TABLE,
+        []
+    )
 
-    existing_requests = set()
-
-    for request in requests:
-
-        if request.name in existing_requests:
-            continue
-
-        existing_requests.add(
-            request.name
-        )
-
-        actual_hours = (
-            doc.calculate_actual_hours(
-                request
-            )
-        )
-
-        if actual_hours > 0:
-            (
-                calculated_hours,
-                amount,
-                multiplier,
-                hourly_rate,
-            ) = doc.calculate_request_amount(
-                request,
-                actual_hours,
-            )
-        else:
-            calculated_hours = 0
-            amount = 0
-            multiplier = 0
-            hourly_rate = 0
-
-        detail = doc.append(
+    for row in rows:
+        doc.append(
             OvertimeCalculation.DETAIL_TABLE,
-            {},
-        )
-
-        detail.employee = (
-            request.employee
-        )
-
-        detail.employee_name = (
-            request.employee_name
-        )
-
-        detail.department = (
-            request.department
-        )
-
-        detail.designation = (
-            request.designation
-        )
-
-        detail.overtime_request = (
-            request.name
-        )
-
-        detail.overtime_type = (
-            request.overtime_type
-        )
-
-        detail.overtime_date = (
-            request.overtime_date
-        )
-
-        detail.from_time = (
-            request.from_time
-        )
-
-        detail.to_time = (
-            request.to_time
-        )
-
-        detail.requested_hours = flt(
-            request.requested_hours
-        )
-
-        detail.actual_hours = flt(
-            actual_hours
-        )
-
-        detail.dvertime_duration = round(
-            actual_hours * 3600
-        )
-
-        detail.calculated_hours = flt(
-            calculated_hours
-        )
-
-        detail.multiplier = flt(
-            multiplier
-        )
-
-        detail.hourly_rate = flt(
-            hourly_rate
-        )
-
-        detail.overtime_amount = flt(
-            amount
-        )
-
-        detail.salary_component = (
-            doc.get_salary_component()
-        )
-
-        detail.processed = 0
-
-    # =========================================================================
-    # Validate Results
-    # =========================================================================
-
-    if not doc.overtime_details:
-
-        frappe.throw(
-            _(
-                "Overtime Requests were found, "
-                "but none of them generated a valid calculation."
-            )
+            row,
         )
 
     # =========================================================================
@@ -2088,6 +2694,11 @@ def build_details(name):
     )
 
     frappe.db.commit()
+
+    show_issues(
+        doc.overtime_details,
+        paid,
+    )
 
     return {
         "status": "success",

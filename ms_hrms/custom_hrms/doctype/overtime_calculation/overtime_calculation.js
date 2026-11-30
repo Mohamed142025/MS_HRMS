@@ -14,6 +14,14 @@ frappe.ui.form.on("Overtime Calculation", {
     // =========================================================================
 
     onload(frm) {
+
+        // An amendment starts empty, as the server saves it
+        if (frm.is_new() && frm.doc.amended_from) {
+            frm.doc.status = "Draft";
+            frm.doc.processed_by = null;
+            frm.doc.processed_on = null;
+            frm.clear_table("overtime_details");
+        }
         frm.trigger("setup_queries");
         frm.trigger("toggle_apply_to_fields");
         frm.trigger("setup_buttons");
@@ -229,7 +237,15 @@ frappe.ui.form.on("Overtime Calculation", {
 
     employee(frm) {
 
-        if (!frm.doc.employee) {
+        const employee_id = frm.doc.employee;
+
+        if (!employee_id) {
+
+            if (frm.doc.apply_to === "Employee") {
+                frm.set_value("department", null);
+                frm.set_value("designation", null);
+            }
+
             frm.trigger("check_duplicate");
             return;
         }
@@ -246,39 +262,14 @@ frappe.ui.form.on("Overtime Calculation", {
 
             const employee = r.message;
 
-            if (!employee) {
+            // Also when another employee was chosen meanwhile
+            if (!employee || frm.doc.employee !== employee_id) {
                 return;
             }
 
-            // -----------------------------------------------------------------
-            // Department
-            // -----------------------------------------------------------------
-
-            if (
-                employee.department &&
-                !frm.doc.department
-            ) {
-
-                frm.set_value(
-                    "department",
-                    employee.department
-                );
-            }
-
-            // -----------------------------------------------------------------
-            // Designation
-            // -----------------------------------------------------------------
-
-            if (
-                employee.designation &&
-                !frm.doc.designation
-            ) {
-
-                frm.set_value(
-                    "designation",
-                    employee.designation
-                );
-            }
+            // The employee's own, whatever the one before had
+            frm.set_value("department", employee.department || null);
+            frm.set_value("designation", employee.designation || null);
 
             // -----------------------------------------------------------------
             // Company
@@ -924,6 +915,31 @@ frappe.ui.form.on("Overtime Calculation", {
             __("Actions")
         );
 
+        frm.remove_custom_button(
+            __("Review Overlapping Requests"),
+            __("Actions")
+        );
+
+        // Review Overlapping Requests
+        if (
+            !frm.is_new() &&
+            frm.doc.docstatus < 2 &&
+            (frm.doc.overtime_details || []).some(
+                row => row.issue_type === "Overlap"
+            )
+        ) {
+
+            frm.add_custom_button(
+                __("Review Overlapping Requests"),
+                () => {
+                    frm.trigger(
+                        "review_overlaps"
+                    );
+                },
+                __("Actions")
+            );
+        }
+
 
         // ---------------------------------------------------------------------
         // Collect Overtime
@@ -956,6 +972,7 @@ frappe.ui.form.on("Overtime Calculation", {
 
         if (
             !frm.is_new() &&
+            frm.doc.docstatus === 0 &&
             frm.doc.status === "Calculated" &&
             frm.doc.overtime_details &&
             frm.doc.overtime_details.length
@@ -1001,7 +1018,7 @@ frappe.ui.form.on("Overtime Calculation", {
                         "{0} is mandatory."
                     ).replace(
                         "{0}",
-                        frm.meta.get_label(fieldname)
+                        __(frappe.meta.get_label(frm.doctype, fieldname, frm.doc.name))
                     ),
                     indicator: "red"
                 });
@@ -1036,7 +1053,7 @@ frappe.ui.form.on("Overtime Calculation", {
                     "{0} is mandatory."
                 ).replace(
                     "{0}",
-                    frm.meta.get_label(selected_field)
+                    __(frappe.meta.get_label(frm.doctype, selected_field, frm.doc.name))
                 ),
                 indicator: "red"
             });
@@ -1215,6 +1232,72 @@ frappe.ui.form.on("Overtime Calculation", {
                     }
                 });
             }
+        );
+    },
+
+    // =========================================================================
+    // Review Overlapping Requests
+    // =========================================================================
+
+    review_overlaps(frm) {
+
+        const rows = frm.doc.overtime_details.filter(
+            row => row.issue_type === "Overlap"
+        );
+
+        frappe.prompt(
+            [
+                {
+                    fieldname: "request",
+                    fieldtype: "Select",
+                    label: __("Request to Reject"),
+                    reqd: 1,
+                    options: rows.map(row => ({
+                        value: row.overtime_request,
+                        label: [
+                            row.overtime_request,
+                            row.employee_name,
+                            frappe.datetime.str_to_user(row.overtime_date),
+                            `${row.from_time} - ${row.to_time}`
+                        ].join(" | ")
+                    }))
+                },
+                {
+                    fieldname: "reason",
+                    fieldtype: "Small Text",
+                    label: __("Reason"),
+                    reqd: 1
+                }
+            ],
+            values => {
+
+                frappe.call({
+                    method:
+                        "ms_hrms.custom_hrms.doctype.overtime_calculation.overtime_calculation.reject_overlapping_request",
+
+                    args: {
+                        name: frm.doc.name,
+                        request: values.request,
+                        reason: values.reason
+                    },
+
+                    freeze: true,
+
+                    callback: function (r) {
+
+                        if (r.message) {
+                            frappe.show_alert({
+                                message: __(
+                                    "The request was rejected. Collect Overtime again."
+                                ),
+                                indicator: "green"
+                            });
+                        }
+                    }
+                });
+            },
+            __("Review Overlapping Requests"),
+            __("Reject Request")
         );
     }
 
