@@ -241,7 +241,6 @@ frappe.ui.form.on("Overtime Calculation", {
                 "employee_name",
                 "department",
                 "designation",
-                "employee_group",
                 "company"
             ]
         ).then(r => {

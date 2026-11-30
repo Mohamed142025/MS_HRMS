@@ -672,9 +672,24 @@ class OvertimeCalculation(Document):
 
         elif self.apply_to == self.APPLY_EMPLOYEE_GROUP:
 
-            filters["employee_group"] = (
-                self.employee_group
+            # An Employee has no group field: the Employee Group
+            # lists its members.
+            members = frappe.get_all(
+                "Employee Group Table",
+                filters={
+                    "parenttype": "Employee Group",
+                    "parent": self.employee_group,
+                },
+                pluck="employee",
             )
+
+            if not members:
+                return []
+
+            filters["name"] = [
+                "in",
+                members,
+            ]
 
         elif self.apply_to == self.APPLY_EMPLOYEE:
 
@@ -690,7 +705,6 @@ class OvertimeCalculation(Document):
                 "employee_name",
                 "department",
                 "designation",
-                "employee_group",
                 "company",
             ],
             order_by="name asc",
