@@ -13,8 +13,8 @@ each shift they belong to is worked out again here from the check-ins it has now
   cancelled, the shift's check-ins are unlinked and released, and attendance is marked
   again at once as Frappe HR marks it (Shift Type), or left to the scheduler when the
   shift is not yet synced. A half day of leave is updated in place, as Frappe HR does;
-- attendance marked by hand, one a submitted Attendance Penalty Processing has used, or
-  one of a shift that no longer marks attendance automatically: it stays as it is, and
+- attendance marked by hand, one whose day is in a submitted Attendance Penalty
+  Processing (which is cancelled first, see penalty_guard), or one of a shift that no longer marks attendance automatically: it stays as it is, and
   HR is told to review it (Notification Log), as is whoever approved the request;
 - attendance on leave: left alone.
 
@@ -27,6 +27,8 @@ from contextlib import contextmanager
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, format_date, get_datetime, get_link_to_form
+
+from ms_hrms.penalty_guard import get_processing_of
 
 # What Frappe HR reads of check-ins to mark attendance (ShiftType.get_employee_checkins).
 CHECKIN_FIELDS = [
@@ -86,13 +88,14 @@ def _recalculate(request, employee, shift, shift_start):
 		release(checkins)
 		return
 
-	attendance = frappe.get_doc("Attendance", attendance_name)
+	# Locked before its penalties are read (penalty_guard).
+	attendance = frappe.get_doc("Attendance", attendance_name, for_update=True)
 	if attendance.docstatus != 1:
 		release(checkins)
 		return
 	if attendance.status == "On Leave":
 		return
-	processing = _penalty_processing_of(attendance.name)
+	processing = get_processing_of(attendance.employee, attendance.attendance_date)
 	if processing:
 		tell_hr(request, employee, day, attendance, "penalty", processing)
 		return
@@ -147,17 +150,6 @@ def _marked_by_scheduler(attendance):
 		and not attendance.get("leave_application")
 		and not attendance.get("attendance_request")
 	)
-
-
-def _penalty_processing_of(attendance_name):
-	"""A submitted Attendance Penalty Processing that used this attendance."""
-	rows = frappe.db.sql(
-		"""select p.name from `tabAttendance Penalty Detail` d
-		join `tabAttendance Penalty Processing` p on p.name = d.parent
-		where p.docstatus = 1 and d.attendance = %s limit 1""",
-		attendance_name,
-	)
-	return rows[0][0] if rows else None
 
 
 def release(checkins, unlink=False):
@@ -238,7 +230,7 @@ def tell_hr(request, employee, day, attendance, reason, processing=None):
 			).format(frappe.bold(employee_name), format_date(day), request_link)
 		if reason == "penalty":
 			text = _(
-				"Approved Permission Request {0} changes the check-ins of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. Review it.",
+				"Approved Permission Request {0} changes the check-ins of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. It was not changed: cancel the processing first.",
 				lang=lang,
 			)
 		else:
@@ -272,10 +264,15 @@ def tell_hr(request, employee, day, attendance, reason, processing=None):
 			}
 		).insert(ignore_permissions=True)
 
+	if processing:
+		text = _(
+			"The attendance of {0} on {1} was not changed: its penalties are in Attendance Penalty "
+			"Processing {2}, which is to be cancelled first. HR has been asked to review it."
+		)
+	else:
+		text = _("The attendance of {0} on {1} was not changed automatically; HR has been asked to review it.")
 	frappe.msgprint(
-		_("The attendance of {0} on {1} was not changed automatically; HR has been asked to review it.").format(
-			frappe.bold(employee_name), format_date(day)
-		),
+		text.format(frappe.bold(employee_name), format_date(day), processing),
 		indicator="orange",
 		alert=True,
 	)

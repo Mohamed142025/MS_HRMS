@@ -237,7 +237,13 @@ doc_events = {
 		"on_update_after_submit": "ms_hrms.advance_repayment.on_schedule_update",
 	},
 	# The request's approver is set for the employee, not chosen (request_approvers).
+	# Attendance with penalties changes only once they are cancelled (penalty_guard).
+	"Attendance": {
+		"before_cancel": "ms_hrms.penalty_guard.before_attendance_cancel",
+		"before_change": "ms_hrms.penalty_guard.before_attendance_change",
+	},
 	"Leave Application": {
+		"before_cancel": "ms_hrms.penalty_guard.before_leave_cancel",
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
 		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
 	},
@@ -272,7 +278,8 @@ doc_events = {
 	},
 }
 ignore_links_on_delete = ["Overtime Calculation Detail", "Attendance Penalty Detail", "Employee Advance Repayment"]
-auto_cancel_exempted_doctypes = ["Additional Salary"]
+# An Attendance Penalty Processing is cancelled on its own, not along with an attendance.
+auto_cancel_exempted_doctypes = ["Additional Salary", "Attendance Penalty Processing"]
 # doc_events = {
 # 	"*": {
 # 		"on_update": "method",
@@ -333,9 +340,10 @@ scheduler_events = {
 # Overriding Methods
 # ------------------------------
 #
-# override_whitelisted_methods = {
-# 	"frappe.desk.doctype.event.event.get_events": "ms_hrms.event.get_events"
-# }
+override_whitelisted_methods = {
+	# Half days with penalties are not updated (penalty_guard).
+	"hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance": "ms_hrms.penalty_guard.mark_employee_attendance",
+}
 #
 # each overriding function accepts a `data` argument;
 # generated from the base implementation of the doctype dashboard,

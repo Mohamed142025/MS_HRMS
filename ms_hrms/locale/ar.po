@@ -8958,3 +8958,19 @@ msgstr "هذه الأيام موجودة في مستند جزاءات مُرحّ
 #: ms_hrms/custom_hrms/doctype/attendance_penalty_processing
 msgid "Already Processed"
 msgstr "تم حسابها من قبل"
+
+#: ms_hrms/custom_hrms/penalty_guard.py
+msgid "The attendance of {0} on {1} cannot be changed: its penalties are in Attendance Penalty Processing {2}. Cancel that first."
+msgstr "لا يمكن تغيير حضور {0} يوم {1}: جزاءاته في مستند الجزاءات {2}. ألغِ المستند أولاً."
+
+#: ms_hrms/custom_hrms/penalty_guard.py
+msgid "Attendance Has Penalties"
+msgstr "الحضور عليه جزاءات"
+
+#: ms_hrms/custom_hrms/penalty_guard.py
+msgid "The attendance of {0} on {1} was not changed: its penalties are in Attendance Penalty Processing {2}, which is to be cancelled first. HR has been asked to review it."
+msgstr "لم يتغيّر حضور {0} يوم {1}: جزاءاته في مستند الجزاءات {2}، ويجب إلغاؤه أولاً. وتم إبلاغ الموارد البشرية للمراجعة."
+
+#: ms_hrms/custom_hrms/penalty_guard.py
+msgid "Approved Permission Request {0} changes the check-ins of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. It was not changed: cancel the processing first."
+msgstr "طلب الإذن المعتمد {0} يغيّر بصمات {1} يوم {2}، وحضوره {3} موجود في مستند الجزاءات المُرحّل {4}. لم يتغيّر الحضور: ألغِ مستند الجزاءات أولاً."

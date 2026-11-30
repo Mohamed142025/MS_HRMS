@@ -1,12 +1,14 @@
 # Copyright (c) 2026, Mohamed Sayed and Contributors
 # See license.txt
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
 from frappe.tests import UnitTestCase
-from frappe.utils import getdate
+from frappe.utils import get_datetime, getdate
 
+from ms_hrms import penalty_guard, permission_attendance
 from ms_hrms.custom_hrms.doctype.attendance_penalty_processing import attendance_penalty_processing
 from ms_hrms.custom_hrms.services.attendance_penalty import calculate_for_employee, get_attendance_rows
 
@@ -630,3 +632,136 @@ class UnitTestPenaltyIsCurrent(AttendancePenaltyTestCase):
 		doc.to_date = "2026-11-30"
 		doc.save()
 		self.assert_refused("The period is not the one", self.submit, doc)
+
+
+class UnitTestPenaltyGuard(AttendancePenaltyTestCase):
+	def make_penalized(self, named=True, **values):
+		employee = self.add_employee()
+		attendance = self.add_attendance(employee, **values)
+		doc = self.submit(self.make_processing(employee))
+		if not named:
+			frappe.db.set_value("Attendance Penalty Detail", {"parent": doc.name}, "attendance", None)
+		return employee, frappe.get_doc("Attendance", attendance), frappe.get_doc(doc.doctype, doc.name)
+
+	def get_data(self, attendance):
+		return frappe.db.sql("select * from `tabAttendance` where name = %s", attendance.name)
+
+	def test_cancelling_attendance(self):
+		for named in (True, False):
+			employee, attendance, doc = self.make_penalized(named)
+			checkin = self.add_checkin(employee, "IN", "10:00:00", attendance=attendance.name)
+			before = self.get_data(attendance)
+			frappe.db.savepoint("penalty_cancel")
+			self.assert_refused([doc.name, "Cancel that first"], attendance.cancel)
+			frappe.db.rollback(save_point="penalty_cancel")
+			self.assertEqual(self.get_data(attendance), before)
+			self.assertEqual(frappe.db.get_value("Employee Checkin", checkin, "attendance"), attendance.name)
+			# Another day, or employee, is not affected.
+			frappe.get_doc("Attendance", self.add_attendance(employee, DAY_2)).cancel()
+			frappe.get_doc("Attendance", self.add_attendance(self.add_employee())).cancel()
+
+			doc.cancel()
+			attendance = frappe.get_doc("Attendance", attendance.name)
+			attendance.cancel()
+			self.assertEqual(attendance.docstatus, 2)
+
+	def test_changing_attendance_in_place(self):
+		for named in (True, False):
+			employee, attendance, doc = self.make_penalized(named)
+			before = self.get_data(attendance)
+			for values in ({"status": "On Leave"}, {"in_time": f"{DAY} 09:00:00"}, {"half_day_status": "Absent"}):
+				changed = frappe.get_doc("Attendance", attendance.name)
+				self.assert_refused(doc.name, changed.db_set, values)
+				self.assertEqual(self.get_data(attendance), before)
+			# What penalties do not go by.
+			frappe.get_doc("Attendance", attendance.name).db_set("employee_name", "Other")
+			doc.cancel()
+			frappe.get_doc("Attendance", attendance.name).db_set("status", "Work From Home")
+
+	def test_leaves_and_attendance_requests(self):
+		employee, attendance, doc = self.make_penalized()
+		before = self.get_data(attendance)
+		leave = frappe.new_doc("Leave Application")
+		leave.update(
+			{"name": "_Test", "employee": employee, "from_date": DAY, "to_date": DAY, "status": "Approved", "leave_type": "X"}
+		)
+		self.assert_refused(doc.name, leave.create_or_update_attendance, attendance.name, DAY)
+		with patch(
+			"hrms.hr.doctype.leave_application.leave_application.get_holiday_dates_for_employee", return_value=[DAY]
+		):
+			self.assert_refused(doc.name, leave.update_attendance)
+		request = frappe.new_doc("Attendance Request")
+		request.update(
+			{
+				"name": "_Test",
+				"employee": employee,
+				"from_date": DAY,
+				"to_date": DAY,
+				"shift": self.shift,
+				"reason": "Work From Home",
+			}
+		)
+		self.assert_refused(doc.name, request.create_or_update_attendance, DAY)
+		self.assertEqual(self.get_data(attendance), before)
+
+	def test_cancelling_the_leave_of_a_half_day(self):
+		for named in (True, False):
+			employee, attendance, doc = self.make_penalized(named, status="Half Day")
+			leave = frappe.new_doc("Leave Application")
+			leave.update({"employee": employee, "from_date": DAY, "to_date": DAY_2})
+			self.assert_refused(doc.name, leave.run_method, "before_cancel")
+			leave.update({"from_date": DAY_2})
+			leave.run_method("before_cancel")
+			doc.cancel()
+			leave.update({"from_date": DAY})
+			leave.run_method("before_cancel")
+
+	def test_half_days_of_the_attendance_tool(self):
+		employee, attendance, doc = self.make_penalized(status="Half Day")
+		before = self.get_data(attendance)
+
+		def mark():
+			penalty_guard.mark_employee_attendance(
+				"[]", "Present", DAY, mark_half_day=True, half_day_status="Present",
+				half_day_employee_list=frappe.as_json([employee]), shift=self.shift, late_entry=0, early_exit=0,
+			)  # fmt: skip
+
+		self.assert_refused(doc.name, mark)
+		self.assertEqual(self.get_data(attendance), before)
+		doc.cancel()
+		mark()
+		self.assertEqual(frappe.db.get_value("Attendance", attendance.name, "half_day_status"), "Present")
+		self.assertEqual(
+			frappe.get_hooks("override_whitelisted_methods")[
+				"hrms.hr.doctype.employee_attendance_tool.employee_attendance_tool.mark_employee_attendance"
+			][-1],
+			"ms_hrms.penalty_guard.mark_employee_attendance",
+		)
+
+	def test_permission_request(self):
+		for named in (True, False):
+			employee, attendance, doc = self.make_penalized(named, owner="Administrator")
+			start = get_datetime(f"{DAY} 09:00:00")
+			self.add_checkin(
+				employee, "IN", "10:00:00", shift=self.shift, shift_start=start, attendance=attendance.name
+			)
+			before = self.get_data(attendance)
+			request = SimpleNamespace(doctype="Permission Request", name="_Test Permission")
+			frappe.local.message_log = []
+			permission_attendance.recalculate(request, {(employee, self.shift, start)})
+			self.assertEqual(self.get_data(attendance), before)
+			# Told which to cancel first, and not logged as a failure.
+			self.assertIn(doc.name, str(frappe.local.message_log))
+			self.assertIn("cancelled first", str(frappe.local.message_log))
+			self.assertFalse(
+				frappe.db.exists("Error Log", {"method": ("like", "%_Test Permission%")})
+			)
+			doc.cancel()
+			self.assertIsNone(penalty_guard.get_processing_of(employee, DAY))
+
+	def test_the_processing_is_not_cancelled_along_with_an_attendance(self):
+		from frappe.desk.form.linked_with import get_submitted_linked_docs
+
+		_employee, attendance, doc = self.make_penalized()
+		linked = get_submitted_linked_docs("Attendance", attendance.name)["docs"]
+		self.assertNotIn(doc.name, [row["name"] for row in linked])
