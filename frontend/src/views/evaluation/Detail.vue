@@ -10,7 +10,8 @@
 				<section class="ms-dark-card mx-4 mt-4 p-[18px]" :aria-label="__('Final score')">
 					<div class="flex items-center gap-4">
 						<Ring :value="data.final_score" :size="124" :stroke="10" color-class="text-brand-mint" track-class="text-brand-sand/[.12]">
-							<span class="text-[34px] font-bold leading-none">{{ score(data.final_score) }}</span>
+							<!-- Smaller with decimals, to fit within the ring. -->
+							<span class="font-bold leading-none" :class="scoreSize">{{ score(data.final_score) }}</span>
 							<span class="mt-1 text-xs text-brand-sand/70">{{ __("Final score") }}</span>
 						</Ring>
 						<div class="min-w-0">
@@ -92,6 +93,7 @@ import { call, createResource, toast } from "frappe-ui"
 import SubHeader from "@/components/ui/SubHeader.vue"
 import Ring from "@/components/ui/Ring.vue"
 import AppIcon from "@/components/ui/AppIcon.vue"
+import { exact } from "@/utils/evaluation"
 import { formatCurrency } from "@/utils/formatters"
 
 const __ = inject("$translate")
@@ -106,15 +108,19 @@ const evaluation = createResource({
 })
 const data = computed(() => evaluation.data)
 
-const score = (value) => `${Math.round(value || 0)}%`
-const points = (value) => `${Math.round((value || 0) * 10) / 10}`
-const share = (value, of) => (of ? Math.min(100, Math.round((value / of) * 100)) : 0)
+const score = (value) => `${exact(value)}%`
+const points = (value) => `${exact(value)}`
+const share = (value, of) => (of ? Math.min(100, (value / of) * 100) : 0)
+const scoreSize = computed(() => {
+	const length = score(data.value.final_score).length
+	return length > 5 ? "text-[21px]" : length > 4 ? "text-[26px]" : "text-[34px]"
+})
 const hasText = (html) => Boolean((html || "").replace(/<[^>]*>/g, "").trim())
 const period = computed(() => `${dayjs(data.value.from_date).format("D MMM")} – ${dayjs(data.value.to_date).format("D MMM YYYY")}`)
 const change = computed(() =>
 	data.value?.previous_score === null || data.value?.previous_score === undefined
 		? null
-		: Math.round(data.value.final_score - data.value.previous_score)
+		: exact(data.value.final_score - data.value.previous_score)
 )
 
 const comment = ref("")

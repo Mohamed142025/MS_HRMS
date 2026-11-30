@@ -24,7 +24,7 @@
 						class="ms-card flex items-center gap-3.5 p-3.5"
 					>
 						<Ring :value="row.final_score" :size="58" :stroke="11">
-							<span class="text-[15px] font-bold text-brand-ink">{{ score(row.final_score) }}</span>
+							<span class="font-bold text-brand-ink" :class="scoreSize(row)">{{ score(row.final_score) }}</span>
 						</Ring>
 						<span class="min-w-0 grow">
 							<span class="block truncate text-[15px] font-bold text-brand-ink">{{ period(row) }}</span>
@@ -53,6 +53,7 @@ import SubHeader from "@/components/ui/SubHeader.vue"
 import Ring from "@/components/ui/Ring.vue"
 import LineChart from "@/components/ui/LineChart.vue"
 import AppIcon from "@/components/ui/AppIcon.vue"
+import { exact } from "@/utils/evaluation"
 import { formatCurrency } from "@/utils/formatters"
 
 const __ = inject("$translate")
@@ -61,14 +62,19 @@ const dayjs = inject("$dayjs")
 const evaluations = createResource({ url: "ms_hrms.my_evaluations.get_my_evaluations" })
 onIonViewWillEnter(() => evaluations.reload())
 
-const score = (value) => `${Math.round(value || 0)}%`
+const score = (value) => `${exact(value)}%`
+// Smaller with decimals, to fit within the ring.
+const scoreSize = (row) => {
+	const length = score(row.final_score).length
+	return length > 5 ? "text-[9.5px]" : length > 4 ? "text-[11.5px]" : "text-[15px]"
+}
 const period = (row) => `${dayjs(row.from_date).format("D MMM")} – ${dayjs(row.to_date).format("D MMM YYYY")}`
 
 // Against the period before (the list is newest first).
 function change(index) {
 	const rows = evaluations.data || []
 	if (index + 1 >= rows.length) return null
-	return Math.round((rows[index].final_score || 0) - (rows[index + 1].final_score || 0))
+	return exact((rows[index].final_score || 0) - (rows[index + 1].final_score || 0))
 }
 
 const trend = computed(() =>
