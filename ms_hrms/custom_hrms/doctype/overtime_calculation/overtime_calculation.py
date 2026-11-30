@@ -816,6 +816,23 @@ class OvertimeCalculation(Document):
         return None
 
     @staticmethod
+    def get_first_check_in(employee, shift_start):
+        """The employee's earliest IN of the shift that starts at shift_start. Found by the
+        shift, not the day: a shift that starts just after midnight can have its IN on the
+        day before."""
+
+        return frappe.db.get_value(
+            "Employee Checkin",
+            {
+                "employee": employee,
+                "shift_start": shift_start,
+                "log_type": "IN",
+            },
+            "time",
+            order_by="time asc",
+        )
+
+    @staticmethod
     def get_shift_end(employee, overtime_date):
 
         check_out = OvertimeCalculation.get_actual_check_out(
@@ -863,6 +880,8 @@ class OvertimeCalculation(Document):
 
     @classmethod
     def calculate_actual_hours(cls, request):
+        """The request's hours worked outside the shift, before its start and after its end,
+        within the employee's first IN and last OUT. Without an IN, only those after it."""
 
         if (
             not request.overtime_date
@@ -909,6 +928,20 @@ class OvertimeCalculation(Document):
                 (overtime_end - overtime_start).total_seconds() / 3600,
                 0,
             )
+
+            shift_start = get_datetime(check_out.shift_start)
+            check_in = cls.get_first_check_in(
+                request.employee,
+                shift_start,
+            )
+
+            if check_in:
+                early_start = max(start, get_datetime(check_in))
+                early_end = min(end, shift_start, actual_end)
+                hours += max(
+                    (early_end - early_start).total_seconds() / 3600,
+                    0,
+                )
         else:
             return 0
 
