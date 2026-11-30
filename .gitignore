@@ -6,6 +6,8 @@ __pycache__/
 
 # Employee PWA (frontend/): dependencies and build output
 node_modules/
+# bench build's link to it (a link, so the line above does not match it)
+ms_hrms/public/node_modules
 ms_hrms/public/frontend/
 ms_hrms/templates/ms_hrms_pwa.html
 
