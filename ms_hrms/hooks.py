@@ -296,14 +296,16 @@ auto_cancel_exempted_doctypes = ["Additional Salary", "Attendance Penalty Proces
 # Scheduled Tasks
 # ---------------
 
-# Every five minutes: tell HR who has not checked in since their shift started
-# (attendance_watch), remind those employees, and once a day at HR Settings' time send the
+# Every five minutes: tell HR, and managers of their teams, who has not checked in since
+# their shift started (attendance_watch), remind those employees, remind those who have not
+# checked out after their shift ended, and once a day at HR Settings' time send the
 # occasions (app_notifications).
 scheduler_events = {
 	"cron": {
 		"*/5 * * * *": [
 			"ms_hrms.attendance_watch.notify_not_checked_in",
 			"ms_hrms.app_notifications.remind_check_in",
+			"ms_hrms.app_notifications.remind_check_out",
 			"ms_hrms.app_notifications.send_occasions",
 		],
 	},

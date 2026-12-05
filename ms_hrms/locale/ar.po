@@ -8986,3 +8986,43 @@ msgstr "بدون تاريخ نهاية"
 #: ms_hrms/custom_hrms/request_duplicates.py
 msgid "Request Already Made"
 msgstr "الطلب موجود بالفعل"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "{0} of your team have not checked in yet · {1} shift ({2})"
+msgstr "{0} من فريقك لم يسجّلوا حضورهم بعد · {1} ({2})"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "Your {0} shift ended at {1} and you have not checked out yet."
+msgstr "انتهت {0} الساعة {1} ولم تسجّل انصرافك بعد."
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "Check-out reminder"
+msgstr "تذكير بتسجيل الانصراف"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "Remind Employees to Check Out"
+msgstr "تذكير الموظفين بتسجيل الانصراف"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "When their shift ended and they checked in but have not checked out."
+msgstr "عند انتهاء الشيفت لمن سجّل حضوره ولم يسجّل انصرافه."
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "Check-out Reminder After Shift End (Minutes)"
+msgstr "تذكير الانصراف بعد نهاية الشيفت (بالدقائق)"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "Your team · today · as of {0}"
+msgstr "فريقك · اليوم · حتى {0}"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "{0} of your team have not checked in yet"
+msgstr "{0} من فريقك لم يحضروا بعد"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "{0} of your team absent today"
+msgstr "{0} من فريقك غائبون اليوم"
+
+#: ms_hrms/custom_hrms/attendance_watch.py
+msgid "Your team has checked in"
+msgstr "فريقك سجّل حضوره"

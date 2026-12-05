@@ -17,9 +17,11 @@ neither are counted apart ("no shift"). With a shift, an employee is:
   when attendance says Absent).
 
 The System Manager (and Administrator) and the roles in HR Settings > Roles That Watch
-Attendance see it (HR Manager and HR User when it is set up). When HR Settings > Notify
-Who Has Not Checked In is on, those users get one notification per shift each day, the
-set number of minutes after it starts, of how many have not come in.
+Attendance see it for everyone (HR Manager and HR User when it is set up). A manager sees
+the employees who report to them (Reports To) in the app. When HR Settings > Notify Who
+Has Not Checked In is on, those users get one notification per shift each day, the set
+number of minutes after it starts, of how many have not come in: of everyone, or of the
+manager's team.
 """
 
 from datetime import datetime, time, timedelta
@@ -124,11 +126,32 @@ def check_can_watch():
 		frappe.throw(_("You are not allowed to see who has checked in."), frappe.PermissionError)
 
 
+def get_team(user=None):
+	"""The active employees who report to the user's employee (Reports To)."""
+	user = user or frappe.session.user
+	manager = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
+	if not manager:
+		return []
+	return frappe.get_all("Employee", filters={"reports_to": manager, "status": "Active"}, pluck="name")
+
+
+def get_scope(user=None):
+	"""Whose day the user sees in the app: everyone's (None), or their team's. A user who
+	may see neither is refused."""
+	if can_watch(user):
+		return None
+	team = get_team(user)
+	if not team:
+		frappe.throw(_("You are not allowed to see who has checked in."), frappe.PermissionError)
+	return team
+
+
 # The day
 
 
-def get_day(day=None, now=None, company=None, department=None, shift_type=None):
-	"""Every active employee's status on the day, as rows (see the module's docstring)."""
+def get_day(day=None, now=None, company=None, department=None, shift_type=None, employees=None):
+	"""Every active employee's status on the day, as rows (see the module's docstring), or
+	these employees' only."""
 	now = get_datetime(now) if now else now_datetime()
 	day = getdate(day) if day else now.date()
 
@@ -137,10 +160,14 @@ def get_day(day=None, now=None, company=None, department=None, shift_type=None):
 		employee_filters["company"] = company
 	if department:
 		employee_filters["department"] = department
+	if employees is not None:
+		if not employees:
+			return []
+		employee_filters["name"] = ("in", list(employees))
 	employees = frappe.get_all(
 		"Employee",
 		filters=employee_filters,
-		fields=["name", "employee_name", "department", "company", "cell_number", "image", "default_shift", "relieving_date"],
+		fields=["name", "employee_name", "department", "company", "cell_number", "image", "default_shift", "relieving_date", "reports_to"],
 		order_by="employee_name",
 	)
 	employees = [row for row in employees if not row.relieving_date or getdate(row.relieving_date) >= day]
@@ -185,6 +212,7 @@ def get_day(day=None, now=None, company=None, department=None, shift_type=None):
 			company=employee.company,
 			phone=(employee.cell_number or "").strip(),
 			image=employee.image,
+			reports_to=employee.reports_to,
 			shift=shifts.get(employee.name) or employee.default_shift or None,
 		)
 		rows.append(row)
@@ -315,11 +343,17 @@ def _as_time(value):
 @frappe.whitelist()
 def get_overview():
 	"""For the home screen's card: how many have not checked in, and how many were absent
-	(their shift ended). None when the user may not see it."""
-	if not can_watch():
-		return None
-	rows = get_day()
+	(their shift ended): of everyone, or of the manager's team. None when the user may see
+	neither."""
+	if can_watch():
+		rows = get_day()
+	else:
+		team = get_team()
+		if not team:
+			return None
+		rows = get_day(employees=team)
 	return {
+		"team": not can_watch(),
 		"not_in": sum(row.status == "not_in" for row in rows),
 		"absent": sum(row.status == "absent" for row in rows),
 		"as_of": now_datetime().strftime("%H:%M"),
@@ -329,9 +363,10 @@ def get_overview():
 @frappe.whitelist()
 def get_board():
 	"""The Not Checked In screen: who has not come in, who has a late arrival
-	permission, who has no shift, and how many are in each other status."""
-	check_can_watch()
-	rows = get_day()
+	permission, who has no shift, and how many are in each other status: of everyone, or of
+	the manager's team."""
+	scope = get_scope()
+	rows = get_day(employees=scope)
 	now = now_datetime()
 
 	def person(row):
@@ -352,6 +387,7 @@ def get_board():
 	return {
 		**lists,
 		"counts": {status: sum(row.status == status for row in rows) for status in STATUSES},
+		"team": scope is not None,
 		"as_of": now.strftime("%H:%M"),
 	}
 
@@ -361,7 +397,8 @@ def get_board():
 
 def notify_not_checked_in(now=None):
 	"""Every few minutes (scheduler): for each shift that started the set minutes ago, tell
-	the watching users how many have not checked in, once a day."""
+	the watching users how many have not checked in, and each manager how many of their
+	team, once a day. A manager who watches everyone hears of everyone only."""
 	settings = frappe.get_cached_doc("HR Settings")
 	if not settings.get(NOTIFY_FIELD):
 		return
@@ -380,31 +417,58 @@ def notify_not_checked_in(now=None):
 	recipients = _recipients()
 	for shift, rows in by_shift.items():
 		for user in recipients:
-			if frappe.db.exists(
-				"PWA Notification",
-				{
-					"to_user": user,
-					"reference_document_type": "Shift Type",
-					"reference_document_name": shift,
-					"creation": (">=", now.date()),
-				},
-			):
-				continue
 			# In the language of the user it goes to, not the scheduler's.
 			lang = lang_of(user)
-			message = _("{0} have not checked in yet · {1} shift ({2})", lang=lang).format(
-				len(rows), _(shift, lang=lang), rows[0].shift_start.strftime("%H:%M")
+			_notify_once(
+				user,
+				shift,
+				now,
+				_("{0} have not checked in yet · {1} shift ({2})", lang=lang).format(
+					len(rows), _(shift, lang=lang), rows[0].shift_start.strftime("%H:%M")
+				),
 			)
-			frappe.get_doc(
-				{
-					"doctype": "PWA Notification",
-					"from_user": "Administrator",
-					"to_user": user,
-					"message": message,
-					"reference_document_type": "Shift Type",
-					"reference_document_name": shift,
-				}
-			).insert(ignore_permissions=True)
+
+		by_manager = {}
+		for row in rows:
+			if row.reports_to:
+				by_manager.setdefault(row.reports_to, []).append(row)
+		for manager, team in by_manager.items():
+			user = frappe.db.get_value("Employee", {"name": manager, "status": "Active"}, "user_id")
+			if not user or user in recipients or not frappe.db.get_value("User", user, "enabled"):
+				continue
+			lang = lang_of(user)
+			_notify_once(
+				user,
+				shift,
+				now,
+				_("{0} of your team have not checked in yet · {1} shift ({2})", lang=lang).format(
+					len(team), _(shift, lang=lang), team[0].shift_start.strftime("%H:%M")
+				),
+			)
+
+
+def _notify_once(user, shift, now, message):
+	"""One notification a day for each shift (it opens the Not Checked In screen)."""
+	if frappe.db.exists(
+		"PWA Notification",
+		{
+			"to_user": user,
+			"reference_document_type": "Shift Type",
+			"reference_document_name": shift,
+			"creation": (">=", now.date()),
+		},
+	):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "PWA Notification",
+			"from_user": "Administrator",
+			"to_user": user,
+			"message": message,
+			"reference_document_type": "Shift Type",
+			"reference_document_name": shift,
+		}
+	).insert(ignore_permissions=True)
 
 
 def _recipients():

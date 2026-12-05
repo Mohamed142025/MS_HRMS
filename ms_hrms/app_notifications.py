@@ -13,6 +13,8 @@ devices (web_push).
 - Salary slips, when submitted.
 - Check-in reminder: an employee who has not checked in the set minutes after their
   shift started (attendance_watch), once a day.
+- Check-out reminder: an employee who checked in and has not checked out the set
+  minutes after their shift ended, once a shift.
 - HR Announcements, when submitted.
 
 HR Settings > App Notifications turns each of them on and off.
@@ -45,9 +47,14 @@ SETTINGS = {
 	"work_anniversaries": "custom_notify_work_anniversaries",
 	"salary_slips": "custom_notify_salary_slips",
 	"check_in": "custom_remind_check_in",
+	"check_out": "custom_remind_check_out",
 }
 OCCASIONS_AT_FIELD = "custom_occasions_notify_at"
 CHECK_IN_AFTER_FIELD = "custom_check_in_reminder_after"
+CHECK_OUT_AFTER_FIELD = "custom_check_out_reminder_after"
+# A check-out reminder is not sent later than this after it was due (the scheduler was
+# stopped, or the reminder was just turned on).
+CHECK_OUT_REMINDER_LATEST = timedelta(hours=2)
 OCCASIONS_SENT = "ms_hrms_occasions_sent_on"
 
 # Requests whose approvers Frappe HR itself notifies of new ones (hrms PWANotificationsMixin).
@@ -62,6 +69,7 @@ def setup():
 	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 	if frappe.db.exists("Custom Field", {"dt": "HR Settings", "fieldname": SETTINGS["requests"]}):
+		setup_check_out()
 		return
 	checks = [
 		("requests", "Notify About Requests", "New requests to their approvers; decisions and cancellations to their employees."),
@@ -125,6 +133,39 @@ def setup():
 	settings.set(CHECK_IN_AFTER_FIELD, 15)
 	settings.flags.ignore_mandatory = True
 	settings.save(ignore_permissions=True)
+	setup_check_out()
+
+
+def setup_check_out():
+	"""The check-out reminder's settings, added to sites set up before it: on, 15 minutes
+	after the shift ends."""
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	if frappe.db.exists("Custom Field", {"dt": "HR Settings", "fieldname": SETTINGS["check_out"]}):
+		return
+	create_custom_fields(
+		{
+			"HR Settings": [
+				{
+					"fieldname": SETTINGS["check_out"],
+					"fieldtype": "Check",
+					"label": "Remind Employees to Check Out",
+					"default": "1",
+					"description": "When their shift ended and they checked in but have not checked out.",
+					"insert_after": CHECK_IN_AFTER_FIELD,
+				},
+				{
+					"fieldname": CHECK_OUT_AFTER_FIELD,
+					"fieldtype": "Int",
+					"label": "Check-out Reminder After Shift End (Minutes)",
+					"default": "15",
+					"depends_on": f"eval:doc.{SETTINGS['check_out']}",
+					"insert_after": SETTINGS["check_out"],
+				},
+			]
+		}
+	)
+	frappe.db.set_single_value("HR Settings", {SETTINGS["check_out"]: 1, CHECK_OUT_AFTER_FIELD: 15})
 
 
 def is_on(key):
@@ -593,7 +634,13 @@ def remind_check_in(now=None):
 		user = user_of(row.employee)
 		if not user or frappe.db.exists(
 			"PWA Notification",
-			{"to_user": user, "reference_document_type": "Employee Checkin", "creation": (">=", now.date())},
+			{
+				"to_user": user,
+				"reference_document_type": "Employee Checkin",
+				# Not a check-out reminder, which names the check-in.
+				"reference_document_name": ("is", "not set"),
+				"creation": (">=", now.date()),
+			},
 		):
 			continue
 		lang = lang_of(user)
@@ -604,3 +651,61 @@ def remind_check_in(now=None):
 			None,
 			from_user="Administrator",
 		)
+
+
+# Check-out reminder
+
+
+def remind_check_out(now=None):
+	"""Every few minutes (scheduler): the employees who checked in for a shift that ended
+	the set minutes ago and have not checked out since, once a shift (attendance_watch).
+	Shifts of yesterday too, for those ending after midnight."""
+	if not is_on("check_out"):
+		return
+	from ms_hrms.attendance_watch import get_day
+
+	now = get_datetime(now) if now else now_datetime()
+	after = timedelta(minutes=cint(frappe.get_cached_doc("HR Settings").get(CHECK_OUT_AFTER_FIELD)))
+	for day in (add_days(now.date(), -1), now.date()):
+		for row in get_day(day=day, now=now):
+			due = row.get("shift_end") and row.shift_end + after
+			if row.status != "present" or not row.get("first_in") or not due or not due <= now < due + CHECK_OUT_REMINDER_LATEST:
+				continue
+			user = user_of(row.employee)
+			check_in = frappe.db.get_value("Employee Checkin", {"employee": row.employee, "time": row.first_in}, "name")
+			if not user or not check_in or has_checked_out(row, now):
+				continue
+			# Once a shift: the reminder names the shift's check-in.
+			if frappe.db.exists(
+				"PWA Notification",
+				{"to_user": user, "reference_document_type": "Employee Checkin", "reference_document_name": check_in},
+			):
+				continue
+			lang = lang_of(user)
+			notify(
+				user,
+				t(N_("Your {0} shift ended at {1} and you have not checked out yet."), lang, _(row.shift, lang=lang), row.shift_end.strftime("%H:%M")),
+				"Employee Checkin",
+				check_in,
+				from_user="Administrator",
+			)
+
+
+def has_checked_out(row, now):
+	"""A check-out after the shift's first check-in: an OUT, or a check-in of no direction
+	(devices that alternate IN and OUT), or the attendance's out time."""
+	if frappe.db.exists(
+		"Employee Checkin",
+		{
+			"employee": row.employee,
+			"time": ("between", (row.first_in + timedelta(seconds=1), now)),
+			"log_type": ("in", ("OUT", "", None)),
+		},
+	):
+		return True
+	return bool(
+		frappe.db.get_value(
+			"Attendance",
+			{"employee": row.employee, "attendance_date": row.shift_start.date(), "docstatus": 1, "out_time": ("is", "set")},
+		)
+	)

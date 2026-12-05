@@ -217,6 +217,9 @@ def get_title(doc):
 		"Holiday List": N_("Holiday"),
 		"Employee": N_("Occasion"),
 	}
+	if doc.reference_document_type == "Employee Checkin" and doc.reference_document_name:
+		# A check-out reminder names the shift's check-in (app_notifications).
+		titles["Employee Checkin"] = N_("Check-out reminder")
 	label = titles.get(doc.reference_document_type) or doc.reference_document_type
 	return _(label, lang=lang) if label else get_app_title()
 

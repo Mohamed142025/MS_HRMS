@@ -68,7 +68,7 @@
 				<AppIcon name="forward" :size="20" class="text-brand-muted" />
 			</router-link>
 
-			<!-- For HR: who has not checked in since their shift started (attendance_watch). -->
+			<!-- For HR, or a manager of their team: who has not checked in since their shift started (attendance_watch). -->
 			<router-link
 				v-if="watchCard"
 				:to="{ name: 'NotCheckedIn' }"
@@ -312,6 +312,12 @@ const dateLine = computed(() => {
 const watchCard = computed(() => {
 	const data = attendanceOverview.data
 	if (!data) return null
+	// A manager's card is about their team (Reports To).
+	if (data.team) {
+		if (data.not_in) return { count: data.not_in, title: __("{0} of your team have not checked in yet", [data.not_in]) }
+		if (data.absent) return { count: data.absent, title: __("{0} of your team absent today", [data.absent]) }
+		return { count: 0, title: __("Your team has checked in") }
+	}
 	if (data.not_in) return { count: data.not_in, title: __("{0} have not checked in yet", [data.not_in]) }
 	if (data.absent) return { count: data.absent, title: __("{0} absent today", [data.absent]) }
 	return { count: 0, title: __("Everyone whose shift started has checked in") }

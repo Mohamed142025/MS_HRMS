@@ -140,7 +140,13 @@ async function refresh(event) {
 
 const data = computed(() => board.data)
 const clock = (time) => formatTime(time)
-const subtitle = computed(() => (data.value ? __("Today · as of {0}", [clock(data.value.as_of)]) : ""))
+// A manager sees their team (Reports To).
+const subtitle = computed(() => {
+	if (!data.value) return ""
+	return data.value.team
+		? __("Your team · today · as of {0}", [clock(data.value.as_of)])
+		: __("Today · as of {0}", [clock(data.value.as_of)])
+})
 
 const tiles = computed(() => {
 	const counts = data.value?.counts || {}
