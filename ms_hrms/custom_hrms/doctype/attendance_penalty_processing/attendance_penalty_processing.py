@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import escape_html, flt, formatdate, get_datetime, getdate, today
+from frappe.utils import cint, escape_html, flt, formatdate, get_datetime, getdate, today
 
 from ms_hrms.custom_hrms.services.attendance_penalty import (
 	PENALIZED_STATUSES,
 	calculate_for_employee,
+	day_penalties,
 	get_applicable_policy,
 	get_penalized_days,
 	get_shift_window,
@@ -80,7 +82,10 @@ class AttendancePenaltyProcessing(Document):
 			frappe.throw(_("Employee is required."))
 
 	def calculate_totals(self):
-		self.total_entry_deduction = sum(flt(row.deduction_amount) for row in self.details if row.penalty_type == "Late Entry")
+		# Coming back late from a permission goes with the entry: its tiers are the entry's.
+		self.total_entry_deduction = sum(
+			flt(row.deduction_amount) for row in self.details if row.penalty_type in ("Late Entry", "Late Return")
+		)
 		self.total_exit_deduction = sum(flt(row.deduction_amount) for row in self.details if row.penalty_type == "Early Exit")
 		self.grand_total = flt(self.total_entry_deduction) + flt(self.total_exit_deduction)
 
@@ -121,7 +126,39 @@ class AttendancePenaltyProcessing(Document):
 		self.calculate_totals()
 		self.status = "Calculated" if self.details or not skipped else "Draft"
 		self.show_left_out(left, skipped)
+		self.show_pending_permissions()
 		return self.as_dict()
+
+	def show_pending_permissions(self):
+		"""Permissions still awaiting approval on days with penalties: approved, they would
+		change them."""
+		days = {(row.employee, getdate(row.attendance_date)) for row in self.details}
+		if not days:
+			return
+		pending = frappe.get_all(
+			"Permission Request",
+			filters={
+				"employee": ("in", list({employee for employee, _day in days})),
+				"permission_date": ("between", [min(day for _e, day in days), max(day for _e, day in days)]),
+				"status": "Pending Approval",
+				"docstatus": ("<", 2),
+			},
+			fields=["name", "employee", "employee_name", "permission_date", "permission_type", "from_time", "to_time"],
+		)
+		pending = [row for row in pending if (row.employee, getdate(row.permission_date)) in days]
+		if pending:
+			frappe.msgprint(
+				format_list(
+					_("Permissions awaiting approval on days with penalties. Approved, they change them: decide them first, then Get Attendance again:"),
+					[
+						f"{row.employee_name or row.employee}: {formatdate(row.permission_date)} - {row.name} "
+						f"({_(row.permission_type)} {str(row.from_time)[:5]}-{str(row.to_time)[:5]})"
+						for row in pending
+					],
+				),
+				title=_("Permissions Awaiting Approval"),
+				indicator="orange",
+			)
 
 	def show_left_out(self, left, skipped):
 		"""Who and which days were not calculated, for HR to review."""
@@ -167,6 +204,7 @@ class AttendancePenaltyProcessing(Document):
 		self.validate_period_is_current()
 		self.validate_attendance_is_current()
 		self.validate_days_are_not_penalized()
+		self.show_pending_permissions()
 
 	def on_submit(self):
 		self.create_additional_salaries()
@@ -223,9 +261,19 @@ class AttendancePenaltyProcessing(Document):
 		for row in attendance.values():
 			set_missing_times(row, for_update=True)
 			row.shift_window = get_shift_window(row, for_update=True)
-		self.throw_changed(
-			[row for row in self.details if not is_current(row, attendance.get(row.attendance))]
-		)
+		changed = [row for row in self.details if not is_current(row, attendance.get(row.attendance))]
+		# The day's penalties as they would be now: a permission approved or cancelled since,
+		# or a check-in it was counted from changed, gives others. HR may remove a row.
+		expected = {
+			name: Counter((kind, cint(minutes)) for kind, minutes, _grace, _finding in day_penalties(row, row.shift_window))
+			for name, row in attendance.items()
+			if row.shift_window[1]
+		}
+		for name in {row.attendance for row in self.details if row not in changed}:
+			saved = Counter((row.penalty_type, cint(row.actual_minutes)) for row in self.details if row.attendance == name)
+			if saved - expected.get(name, Counter()):
+				changed += [row for row in self.details if row.attendance == name]
+		self.throw_changed(changed)
 
 	def throw_changed(self, rows):
 		if rows:
