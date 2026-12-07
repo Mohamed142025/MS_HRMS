@@ -9026,3 +9026,71 @@ msgstr "{0} من فريقك غائبون اليوم"
 #: ms_hrms/custom_hrms/attendance_watch.py
 msgid "Your team has checked in"
 msgstr "فريقك سجّل حضوره"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "{0} has no shift on {1}: assign a shift before requesting a permission."
+msgstr "{0} ليس له شيفت يوم {1}: حدد له شيفت قبل طلب الإذن."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "No Shift"
+msgstr "لا يوجد شيفت"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "{0} shift, from {1} to {2}"
+msgstr "شيفت {0}، من {1} إلى {2}"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "A Late Arrival starts when the shift starts ({0})."
+msgstr "إذن التأخير يبدأ مع بداية الشيفت ({0})."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "An Early Leave ends when the shift ends ({0})."
+msgstr "إذن الانصراف المبكر ينتهي مع نهاية الشيفت ({0})."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "A permission during working hours is within the shift."
+msgstr "إذن أثناء العمل يكون داخل الشيفت."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "The permission from {0} to {1} is not within the {2}. {3}"
+msgstr "الإذن من {0} إلى {1} ليس داخل {2}. {3}"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Permission Outside the Shift"
+msgstr "إذن خارج الشيفت"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Permission Request {0} changes the attendance of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. It was not changed: cancel the processing first."
+msgstr "طلب الإذن {0} يغيّر حضور {1} يوم {2}، وحضوره {3} موجود في مستند الجزاءات المُرحّل {4}. لم يتغيّر الحضور: ألغِ مستند الجزاءات أولاً."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Permission Request {0} changes the attendance of {1} on {2}, whose attendance {3} was paid by the submitted Salary Slip {4}. It was not changed. Review it."
+msgstr "طلب الإذن {0} يغيّر حضور {1} يوم {2}، وحضوره {3} تم صرفه في قسيمة الراتب المُرحّلة {4}. لم يتغيّر الحضور. راجعه."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Permission Request {0} changes the attendance of {1} on {2}, whose attendance {3} was marked by hand. Review it."
+msgstr "طلب الإذن {0} يغيّر حضور {1} يوم {2}، وحضوره {3} مسجّل يدوياً. راجعه."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "The attendance of {0} on {1} was not changed: it was paid by Salary Slip {2}. HR has been asked to review it."
+msgstr "لم يتغيّر حضور {0} يوم {1}: تم صرفه في قسيمة الراتب {2}. وتم إبلاغ الموارد البشرية للمراجعة."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "After permission {0}, with no grace period."
+msgstr "بعد الإذن {0}، بدون فترة سماح."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "No check-in to come back from the permission: counted to the day's last check-in."
+msgstr "لا توجد بصمة رجوع من الإذن: محسوب حتى آخر بصمة في اليوم."
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Permissions awaiting approval on days with penalties. Approved, they change them: decide them first, then Get Attendance again:"
+msgstr "أذون في انتظار الموافقة في أيام عليها جزاءات، واعتمادها يغيّر الجزاءات: خذ القرار فيها أولاً، ثم اضغط Get Attendance مرة أخرى:"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Permissions Awaiting Approval"
+msgstr "أذون في انتظار الموافقة"
+
+#: ms_hrms/custom_hrms/permissions.py
+msgid "Late Return"
+msgstr "رجوع متأخر"

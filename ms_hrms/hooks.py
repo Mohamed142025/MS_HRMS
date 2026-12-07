@@ -426,4 +426,6 @@ override_doctype_class = {
     "Shift Assignment Tool": "ms_hrms.shift_by_weekday.WeekdayShiftAssignmentTool",
     # The location is asked of an employee checking themselves in only (checkin_guard).
     "Employee Checkin": "ms_hrms.checkin_guard.EmployeeCheckin",
+    # Attendance from check-ins with the day's approved permissions (shift_attendance).
+    "Shift Type": "ms_hrms.shift_attendance.PermissionAwareShiftType",
 }

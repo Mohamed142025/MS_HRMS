@@ -12,7 +12,8 @@ from frappe.utils import get_first_day, get_last_day, now_datetime, time_diff_in
 from ms_hrms.custom_hrms.doctype.permission_policy.permission_policy import (
     get_applicable_policy,
 )
-from ms_hrms.permission_attendance import get_shift_days
+from ms_hrms import permissions as permission_rules
+from ms_hrms.permission_attendance import get_shift_days, shift_days_of
 from ms_hrms.permission_attendance import recalculate as recalculate_attendance
 from ms_hrms.request_duplicates import lock_employee
 
@@ -115,28 +116,20 @@ class PermissionRequest(Document):
 
     Boundary touching is allowed.
 
-    Employee Checkin
-    ----------------
-    Late Arrival:
-        IN at from_time
+    Shift
+    -----
+    The permission is within the employee's shift that day: a Late
+    Arrival from its start, an Early Leave to its end, During Working
+    Hours inside it (validate_within_shift).
 
-    Early Leave:
-        OUT at to_time
-
-    During Working Hours:
-        OUT at from_time
-        IN at to_time
-
-    If an already Approved request is later edited (Employee,
-    Permission Type, Permission Date, From Time or To Time),
-    its Employee Checkins are deleted and re-created so they
-    always match the current values on the request.
-
-    Cancellation
-    ------------
-    When a Permission Request becomes Cancelled,
-    all Employee Checkins explicitly linked to this
-    Permission Request are deleted.
+    Attendance
+    ----------
+    A permission makes no Employee Checkins. Its day's attendance is
+    worked out from the real check-ins with it (ms_hrms.permissions,
+    ms_hrms.shift_attendance), and again when it is approved, stops
+    being approved, or changes while approved
+    (ms_hrms.permission_attendance). Check-ins a permission made before
+    are deleted with it.
     """
 
     # =========================================================================
@@ -190,6 +183,7 @@ class PermissionRequest(Document):
         self.validate_employee()
         self.validate_permission_date()
         self.validate_time_range()
+        self.validate_within_shift()
 
         # =====================================================================
         # Calculate Duration
@@ -235,68 +229,34 @@ class PermissionRequest(Document):
 
     def on_update(self):
         """
-        Execute post-save business actions.
-
-        Approved:
-            Create Employee Checkins.
-
-        Already Approved, but Employee / Permission Type / Permission
-        Date / From Time / To Time changed:
-            Re-create Employee Checkins so their time always matches
-            the current values on the Permission Request.
-
-            Without this, editing an already Approved request (e.g. a
-            correction to From Time / To Time) would silently leave
-            the previously created Employee Checkin at its old time,
-            out of sync with the Permission Request.
-
-        Cancelled:
-            Delete Employee Checkins created by this Permission Request.
-
-        Whenever the Checkins change, the attendance of the shifts they
-        belong to is worked out again (ms_hrms.permission_attendance).
+        Execute post-save business actions: the attendance of the
+        permission's day is worked out again when it is approved, stops
+        being approved, or changes while approved.
         """
 
         # ---------------------------------------------------------------------
-        # The shifts the Checkins belong to before they change, for their
-        # attendance to be worked out again afterwards.
+        # A permission makes no check-ins: the attendance of its day is worked
+        # out again with it (ms_hrms.permission_attendance, ms_hrms.permissions)
+        # when it is approved, stops being approved, or changes while approved.
+        # Check-ins a permission made before are removed with it.
         # ---------------------------------------------------------------------
 
-        shift_days = get_shift_days(self.name)
-        checkins_changed = False
+        previous = self.get_doc_before_save()
+        was_approved = bool(previous) and str(previous.status or "").strip() == "Approved"
 
-        # ---------------------------------------------------------------------
-        # Approved
-        # ---------------------------------------------------------------------
+        if not (
+            self.has_been_approved()
+            or (was_approved and not self.is_approved())
+            or (self.is_approved() and self.has_checkin_relevant_fields_changed())
+        ):
+            return
 
-        if self.has_been_approved():
-            self.create_employee_checkins()
-            checkins_changed = True
-
-        elif self.is_approved() and self.has_checkin_relevant_fields_changed():
-            self.delete_employee_checkins()
-            self.create_employee_checkins()
-            checkins_changed = True
-
-        # ---------------------------------------------------------------------
-        # Cancelled
-        # ---------------------------------------------------------------------
-
-        if self.has_been_cancelled():
-            self.delete_employee_checkins()
-            checkins_changed = True
-
-        # ---------------------------------------------------------------------
-        # Attendance
-        #
-        # Frappe HR marks a shift's attendance from its Checkins once:
-        # Checkins added or removed afterwards would not count. The
-        # attendance of every shift the Checkins left or joined is worked
-        # out again (ms_hrms.permission_attendance).
-        # ---------------------------------------------------------------------
-
-        if checkins_changed:
-            recalculate_attendance(self, shift_days | get_shift_days(self.name))
+        shift_days = shift_days_of(self)
+        if previous:
+            shift_days |= shift_days_of(previous)
+        shift_days |= get_shift_days(self.name)
+        self.delete_employee_checkins()
+        recalculate_attendance(self, shift_days)
 
     def on_cancel(self):
         """
@@ -310,7 +270,12 @@ class PermissionRequest(Document):
 
         self.db_update()
 
-        shift_days = get_shift_days(self.name)
+        # Only an approved permission was counted in its day's attendance.
+        previous = self.get_doc_before_save()
+        if previous and str(previous.status or "").strip() != "Approved":
+            return
+
+        shift_days = shift_days_of(self) | get_shift_days(self.name)
         self.delete_employee_checkins()
         recalculate_attendance(self, shift_days)
 
@@ -483,6 +448,71 @@ class PermissionRequest(Document):
             frappe.throw(
                 _("From Time must be earlier than To Time."),
                 title=_("Invalid Time Range"),
+            )
+
+    def validate_within_shift(self):
+        """
+        The permission is within the employee's shift that day (Shift
+        Assignment, else Default Shift): a Late Arrival from its start, an
+        Early Leave to its end, During Working Hours inside it. Checked when
+        the request is made or changed, and when it is approved.
+        """
+
+        if str(self.status or "").strip() in ("Rejected", "Cancelled"):
+            return
+
+        previous = self.get_doc_before_save()
+        if (
+            previous
+            and not self.has_checkin_relevant_fields_changed()
+            and not self.has_been_approved()
+        ):
+            return
+
+        shift = permission_rules.get_shift(self.employee, self.permission_date)
+        if not shift:
+            frappe.throw(
+                _(
+                    "{0} has no shift on {1}: assign a shift before "
+                    "requesting a permission."
+                ).format(
+                    frappe.bold(self.employee_name or self.employee),
+                    frappe.bold(frappe.format(self.permission_date, "Date")),
+                ),
+                title=_("No Shift"),
+            )
+
+        start = permission_rules.place(self.from_time, shift.start)
+        end = permission_rules.place(self.to_time, shift.start)
+        shift_text = _("{0} shift, from {1} to {2}").format(
+            _(shift.name), shift.start.strftime("%H:%M"), shift.end.strftime("%H:%M")
+        )
+
+        if self.permission_type == permission_rules.LATE_ARRIVAL:
+            valid = start == shift.start and end <= shift.end
+            rule = _("A Late Arrival starts when the shift starts ({0}).").format(
+                shift.start.strftime("%H:%M")
+            )
+        elif self.permission_type == permission_rules.EARLY_LEAVE:
+            valid = end == shift.end and start >= shift.start
+            rule = _("An Early Leave ends when the shift ends ({0}).").format(
+                shift.end.strftime("%H:%M")
+            )
+        else:
+            valid = shift.start <= start < end <= shift.end
+            rule = _("A permission during working hours is within the shift.")
+
+        if not valid or end <= start:
+            frappe.throw(
+                _(
+                    "The permission from {0} to {1} is not within the {2}. {3}"
+                ).format(
+                    frappe.bold(start.strftime("%H:%M")),
+                    frappe.bold(end.strftime("%H:%M")),
+                    shift_text,
+                    rule,
+                ),
+                title=_("Permission Outside the Shift"),
             )
 
     def calculate_duration(self):
@@ -1645,154 +1675,6 @@ class PermissionRequest(Document):
     # =========================================================================
     # Employee Checkin
     # =========================================================================
-
-    def create_employee_checkins(self):
-        """
-        Create Employee Checkin records according to Permission Type.
-        """
-
-        if not self.employee:
-            frappe.throw(
-                _(
-                    "Cannot create Employee Checkin without an Employee."
-                ),
-                title=_("Missing Employee"),
-            )
-
-        checkins = self.get_required_checkins()
-
-        for checkin_data in checkins:
-
-            self.create_employee_checkin(
-                log_type=checkin_data["log_type"],
-                checkin_time=checkin_data["time"],
-            )
-
-    def get_required_checkins(self):
-        """
-        Build Employee Checkin records required by Permission Type.
-        """
-
-        if self.permission_type == "Late Arrival":
-
-            return [
-                {
-                    "log_type": "IN",
-                    "time": self.get_permission_datetime(
-                        self.from_time
-                    ),
-                }
-            ]
-
-        if self.permission_type == "Early Leave":
-
-            return [
-                {
-                    "log_type": "OUT",
-                    "time": self.get_permission_datetime(
-                        self.to_time
-                    ),
-                }
-            ]
-
-        if self.permission_type == "During Working Hours":
-
-            return [
-                {
-                    "log_type": "OUT",
-                    "time": self.get_permission_datetime(
-                        self.from_time
-                    ),
-                },
-                {
-                    "log_type": "IN",
-                    "time": self.get_permission_datetime(
-                        self.to_time
-                    ),
-                },
-            ]
-
-        frappe.throw(
-            _(
-                "Unsupported Permission Type: {0}."
-            ).format(
-                frappe.bold(
-                    self.permission_type
-                )
-            ),
-            title=_("Invalid Permission Type"),
-        )
-
-    def get_permission_datetime(self, permission_time):
-        """
-        Combine Permission Date and Permission Time.
-        """
-
-        if not self.permission_date:
-            frappe.throw(
-                _("Permission Date is required."),
-                title=_("Missing Permission Date"),
-            )
-
-        if not permission_time:
-            frappe.throw(
-                _("Permission time is required."),
-                title=_("Missing Permission Time"),
-            )
-
-        return (
-            f"{self.permission_date} "
-            f"{permission_time}"
-        )
-
-    def create_employee_checkin(
-        self,
-        log_type,
-        checkin_time,
-    ):
-        """
-        Create one Employee Checkin.
-
-        custom_permission_request is used for idempotency.
-        """
-
-        checkin_meta = frappe.get_meta("Employee Checkin")
-        checkin_filters = {
-            "employee": self.employee,
-            "log_type": log_type,
-            "time": checkin_time,
-        }
-
-        if checkin_meta.has_field("custom_permission_request"):
-            checkin_filters["custom_permission_request"] = self.name
-
-        existing_checkin = frappe.db.exists(
-            "Employee Checkin",
-            checkin_filters,
-        )
-
-        if existing_checkin:
-            return existing_checkin
-
-        checkin_data = {
-            "doctype": "Employee Checkin",
-            "employee": self.employee,
-            "log_type": log_type,
-            "time": checkin_time,
-            "skip_auto_attendance": 0,
-        }
-
-        if checkin_meta.has_field("custom_permission_request"):
-            checkin_data["custom_permission_request"] = self.name
-
-        checkin = frappe.get_doc(checkin_data)
-
-        checkin.insert(
-            ignore_permissions=True,
-            ignore_mandatory=False,
-        )
-
-        return checkin.name
 
     def delete_employee_checkins(self):
         """

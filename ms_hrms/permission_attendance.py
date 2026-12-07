@@ -1,11 +1,10 @@
-"""Attendance follows a Permission Request's check-ins.
+"""Attendance follows a Permission Request.
 
-An approved Permission Request adds check-ins (late arrival, early leave, out and back
-during working hours); editing or cancelling it moves or deletes them. Frappe HR marks
-attendance from check-ins only once per shift: a check-in added after the day's
-attendance was marked is skipped ("Attendance ... is already marked"), so the
-permission would not count. Whenever a request's check-ins change, the attendance of
-each shift they belong to is worked out again here from the check-ins it has now:
+A permission makes no check-ins: the attendance of its day is worked out from the real
+check-ins with the day's approved permissions (shift_attendance, permissions). Frappe HR
+marks a shift's attendance once, so when a permission is approved, stops being approved,
+or changes while approved after the day's attendance was marked, that attendance is
+worked out again here:
 
 - no attendance yet: nothing to do; the check-ins wait for Frappe HR's scheduler (any
   of them skipped before are released for it);
@@ -14,8 +13,9 @@ each shift they belong to is worked out again here from the check-ins it has now
   again at once as Frappe HR marks it (Shift Type), or left to the scheduler when the
   shift is not yet synced. A half day of leave is updated in place, as Frappe HR does;
 - attendance marked by hand, one whose day is in a submitted Attendance Penalty
-  Processing (which is cancelled first, see penalty_guard), or one of a shift that no longer marks attendance automatically: it stays as it is, and
-  HR is told to review it (Notification Log), as is whoever approved the request;
+  Processing (which is cancelled first, see penalty_guard) or in a submitted Salary Slip's
+  period, or one of a shift that no longer marks attendance automatically: it stays as it
+  is, and HR is told to review it (Notification Log), as is whoever approved the request;
 - attendance on leave: left alone.
 
 Everything runs in the request's own transaction, as Administrator (as the scheduler
@@ -62,6 +62,16 @@ def get_shift_days(request_name):
 	}
 
 
+def shift_days_of(request):
+	"""The shift a permission's day has: (employee, shift, shift start), or none."""
+	from ms_hrms.permissions import get_shift
+
+	if not request.get("employee") or not request.get("permission_date"):
+		return set()
+	shift = get_shift(request.employee, request.permission_date)
+	return {(request.employee, shift.name, shift.start)} if shift else set()
+
+
 def recalculate(request, shift_days):
 	"""Work out again the attendance of each of these shifts (see the module's
 	docstring). A shift that fails is logged and left to HR; the request is saved."""
@@ -98,6 +108,10 @@ def _recalculate(request, employee, shift, shift_start):
 	processing = get_processing_of(attendance.employee, attendance.attendance_date)
 	if processing:
 		tell_hr(request, employee, day, attendance, "penalty", processing)
+		return
+	slip = _salary_slip_of(employee, day)
+	if slip:
+		tell_hr(request, employee, day, attendance, "payroll", slip)
 		return
 	if not linked and not _marked_by_scheduler(attendance):
 		tell_hr(request, employee, day, attendance, "manual")
@@ -140,6 +154,15 @@ def _attendance_of(employee, day, shift):
 		if not row.shift:
 			return row.name
 	return None
+
+
+def _salary_slip_of(employee, day):
+	"""A submitted Salary Slip whose period has the day: its attendance stays as paid."""
+	return frappe.db.get_value(
+		"Salary Slip",
+		{"employee": employee, "docstatus": 1, "start_date": ("<=", day), "end_date": (">=", day)},
+		"name",
+	)
 
 
 def _marked_by_scheduler(attendance):
@@ -230,20 +253,26 @@ def tell_hr(request, employee, day, attendance, reason, processing=None):
 			).format(frappe.bold(employee_name), format_date(day), request_link)
 		if reason == "penalty":
 			text = _(
-				"Approved Permission Request {0} changes the check-ins of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. It was not changed: cancel the processing first.",
+				"Permission Request {0} changes the attendance of {1} on {2}, whose attendance {3} is in the submitted Attendance Penalty Processing {4}. It was not changed: cancel the processing first.",
+				lang=lang,
+			)
+		elif reason == "payroll":
+			text = _(
+				"Permission Request {0} changes the attendance of {1} on {2}, whose attendance {3} was paid by the submitted Salary Slip {4}. It was not changed. Review it.",
 				lang=lang,
 			)
 		else:
 			text = _(
-				"Approved Permission Request {0} changes the check-ins of {1} on {2}, whose attendance {3} was marked by hand. Review it.",
+				"Permission Request {0} changes the attendance of {1} on {2}, whose attendance {3} was marked by hand. Review it.",
 				lang=lang,
 			)
+		doctype = "Salary Slip" if reason == "payroll" else "Attendance Penalty Processing"
 		return text.format(
 			request_link,
 			frappe.bold(employee_name),
 			format_date(day),
 			get_link_to_form("Attendance", attendance.name),
-			get_link_to_form("Attendance Penalty Processing", processing) if processing else "",
+			get_link_to_form(doctype, processing) if processing else "",
 		)
 
 	target = attendance.name if attendance else request.name
@@ -264,7 +293,12 @@ def tell_hr(request, employee, day, attendance, reason, processing=None):
 			}
 		).insert(ignore_permissions=True)
 
-	if processing:
+	if processing and reason == "payroll":
+		text = _(
+			"The attendance of {0} on {1} was not changed: it was paid by Salary Slip {2}. "
+			"HR has been asked to review it."
+		)
+	elif processing:
 		text = _(
 			"The attendance of {0} on {1} was not changed: its penalties are in Attendance Penalty "
 			"Processing {2}, which is to be cancelled first. HR has been asked to review it."
