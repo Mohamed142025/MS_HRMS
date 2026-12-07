@@ -19,6 +19,8 @@ from frappe.utils import (
 )
 from frappe.utils.nestedset import get_descendants_of
 
+from ms_hrms.permissions import real_filter
+
 from erpnext.setup.doctype.holiday_list.holiday_list import is_holiday
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
@@ -1206,6 +1208,8 @@ class OvertimeCalculation(Document):
                     ],
                 ],
                 "log_type": "OUT",
+                # Real check-ins only, not those permissions made.
+                **real_filter(),
             },
             fields=["time", "shift", "shift_start", "shift_end"],
             order_by="time desc",
@@ -1235,6 +1239,7 @@ class OvertimeCalculation(Document):
                 "employee": employee,
                 "shift_start": shift_start,
                 "log_type": "IN",
+                **real_filter(),
             },
             "time",
             order_by="time asc",

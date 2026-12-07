@@ -692,14 +692,23 @@ def remind_check_out(now=None):
 
 
 def has_checked_out(row, now):
-	"""A check-out after the shift's first check-in: an OUT, or a check-in of no direction
-	(devices that alternate IN and OUT), or the attendance's out time."""
+	"""A check-out after the shift's first check-in: a real OUT, or a check-in of no
+	direction (devices that alternate IN and OUT), or the attendance's out time; or an
+	approved Early Leave that day, as the employee left with it."""
+	from ms_hrms.permissions import EARLY_LEAVE, get_approved_permissions, real_filter
+
+	if any(
+		permission.permission_type == EARLY_LEAVE
+		for permission in get_approved_permissions(row.employee, row.shift_start.date(), row.shift_start)
+	):
+		return True
 	if frappe.db.exists(
 		"Employee Checkin",
 		{
 			"employee": row.employee,
 			"time": ("between", (row.first_in + timedelta(seconds=1), now)),
 			"log_type": ("in", ("OUT", "", None)),
+			**real_filter(),
 		},
 	):
 		return True

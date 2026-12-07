@@ -32,6 +32,8 @@ from frappe.utils import add_days, cint, get_datetime, getdate, now_datetime
 
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
+from ms_hrms.permissions import real_filter
+
 SEES_ALL = "System Manager"
 ROLES_FIELD = "custom_roles_that_watch_attendance"
 NOTIFY_FIELD = "custom_notify_not_checked_in"
@@ -229,7 +231,7 @@ def get_day(day=None, now=None, company=None, department=None, shift_type=None, 
 		windows[employee.name] = (row.shift_start - timedelta(minutes=cint(shift.begin_check_in_before_shift_start_time)), end)
 		row.holiday_list = shift.holiday_list or get_holiday_list_for_employee(employee.name, raise_exception=False, as_on=day)
 
-	checked_in = _checked_in(windows)
+	checked_in = _checked_in(windows, now)
 	holidays = _holidays({row.holiday_list for row in rows if row.get("holiday_list")}, day)
 
 	for row in rows:
@@ -301,16 +303,19 @@ def _covering(doctype, employees, day, filters):
 	)
 
 
-def _checked_in(windows):
-	"""The employees with a check-in in their window, with the first one's time."""
+def _checked_in(windows, now):
+	"""The employees with a real check-in (not one a permission made) in their window up to
+	now, with the first one's time."""
 	if not windows:
 		return {}
 	start = min(window[0] for window in windows.values())
-	end = max(window[1] for window in windows.values())
+	end = min(max(window[1] for window in windows.values()), now)
+	if end < start:
+		return {}
 	first = {}
 	for employee, moment in frappe.get_all(
 		"Employee Checkin",
-		filters={"employee": ("in", list(windows)), "time": ("between", (start, end))},
+		filters={"employee": ("in", list(windows)), "time": ("between", (start, end)), **real_filter()},
 		fields=["employee", "time"],
 		order_by="time asc",
 		as_list=True,

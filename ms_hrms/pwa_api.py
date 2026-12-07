@@ -26,6 +26,8 @@ from frappe.utils import add_days, add_months, cint, flt, get_first_day, get_las
 from erpnext.setup.doctype.employee.employee import get_holiday_list_for_employee
 from hrms.api import get_current_employee
 
+from ms_hrms.permissions import real_checkins
+
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 PRESENT = ("on_time", "late", "present")
 CACHE_SECONDS = 600
@@ -151,10 +153,11 @@ def get_team_today():
 	)
 	first_in = dict(
 		frappe.db.sql(
-			"""select employee, min(time) from `tabEmployee Checkin`
-			where employee in %(team)s and time >= %(day)s and time < %(next)s
+			f"""select employee, min(time) from `tabEmployee Checkin`
+			where employee in %(team)s and time >= %(day)s and time < %(next)s and time <= %(now)s
+			and {real_checkins()}
 			group by employee""",
-			{"team": tuple(team), "day": today, "next": add_days(today, 1)},
+			{"team": tuple(team), "day": today, "next": add_days(today, 1), "now": now},
 		)
 	)
 
@@ -699,12 +702,12 @@ def _checkins(employee, from_date, to_date):
 	"""The first check-in and the last check-out of each date. Logs without a type (some
 	devices) count as check-ins; a day with only check-outs has no check-in."""
 	rows = frappe.db.sql(
-		"""select date(time) as day,
+		f"""select date(time) as day,
 			min(case when log_type = 'IN' then time end) as first_in,
 			max(case when log_type = 'OUT' then time end) as last_out,
 			min(case when ifnull(log_type, '') = '' then time end) as first_untyped
 		from `tabEmployee Checkin`
-		where employee = %s and time >= %s and time < %s
+		where employee = %s and time >= %s and time < %s and time <= now() and {real_checkins()}
 		group by date(time)""",
 		(employee, from_date, add_days(to_date, 1)),
 		as_dict=True,

@@ -10,14 +10,18 @@ holidays and weekly offs of the shift's holiday list, else the employee's):
 - leave: an approved Leave Application covering the day (a half day, half the hours), or
   On Leave / Half Day attendance; by leave type;
 - absent: Absent attendance, or no attendance, check-in or leave at all ("no record");
-- late: minutes from the shift's start plus its grace period to the first check-in, less
-  any approved Late Arrival permission that day; early exit likewise from the last check-out
-  to the shift's end less its grace period, less any Early Leave permission. Without a
-  shift, only the days marked late or early;
+- late: minutes from the shift's start plus its grace period to the first check-in; early
+  exit likewise from the last check-out to the shift's end less its grace period. After an
+  approved permission, from its bounds with no grace (permissions): the first check-in
+  after a Late Arrival, the last check-out before an Early Leave, and leaving before and
+  coming back after one during working hours (counted as late). Without a shift, only the
+  days marked late or early;
 - permission: approved Permission Requests;
-- worked: Attendance's working hours, else first to last check-in, less permissions to step
-  out during working hours; within the shift for the balance. A present day with neither is
-  counted as worked in full and shown as "present without check-ins";
+- worked: on a day with a permission, first to last real check-in less the time away on
+  it; else Attendance's working hours, else first to last check-in; within the shift, less
+  the permissions' hours, for the balance. A present day with neither is counted as worked
+  in full and shown as "present without check-ins";
+Check-ins are the real ones: not those permissions made before, nor any before its time.
 - overtime: approved Overtime Requests;
 - grace: the minutes of lateness and early exit the shift's grace periods excuse;
 - unexplained: official less worked, leave, absent, late, early exit, grace and permission
@@ -30,9 +34,12 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, nowdate
+from frappe.utils import add_days, add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
 
 from hrms.utils.holiday_list import get_holiday_list_for_employee
+
+from ms_hrms import permissions as perms
+from ms_hrms.permissions import analyze, place, real_checkins
 
 DEFAULT_DAILY_HOURS = 8
 PRESENT = ("Present", "Work From Home", "Half Day")
@@ -79,7 +86,8 @@ class _Context:
 
 	def __init__(self, names, start, end):
 		self.start, self.end = start, end
-		params = {"names": names, "from": start, "to": end, "to_next": add_days(end, 1)}
+		# Check-ins made ahead (a permission approved for later) count once their time comes.
+		params = {"names": names, "from": start, "to": end, "to_next": add_days(end, 1), "now": now_datetime()}
 		self.assignments = defaultdict(list)
 		for row in frappe.db.sql(
 			"""select employee, shift_type, start_date, end_date from `tabShift Assignment`
@@ -97,13 +105,17 @@ class _Context:
 		):
 			self.attendance[(row.employee, getdate(row.attendance_date))] = row
 		self.checkins = defaultdict(list)
+		self.logs = defaultdict(list)
+		# Real check-ins only (not those permissions made), and none before its time.
 		for row in frappe.db.sql(
-			"""select employee, time, log_type from `tabEmployee Checkin`
+			f"""select employee, time, log_type from `tabEmployee Checkin`
 			where employee in %(names)s and time >= %(from)s and time < date_add(%(to_next)s, interval 1 day)
+			and time <= %(now)s and {real_checkins()}
 			order by time""",
 			params, as_dict=True,
 		):
 			self.checkins[row.employee].append(get_datetime(row.time))
+			self.logs[row.employee].append(frappe._dict(time=get_datetime(row.time), log_type=row.log_type))
 		self.leaves = {}
 		for row in frappe.db.sql(
 			"""select employee, leave_type, from_date, to_date, half_day, half_day_date from `tabLeave Application`
@@ -118,7 +130,7 @@ class _Context:
 				day = add_days(day, 1)
 		self.permissions = defaultdict(list)
 		for row in frappe.db.sql(
-			"""select employee, permission_date, permission_type, duration from `tabPermission Request`
+			"""select employee, permission_date, permission_type, duration, from_time, to_time, name from `tabPermission Request`
 			where status = 'Approved' and docstatus < 2 and employee in %(names)s
 			and permission_date between %(from)s and %(to)s""",
 			params, as_dict=True,
@@ -260,26 +272,52 @@ def _balance(employee, start, end, ctx):
 			continue
 
 		permissions = ctx.permissions.get((employee.name, day), [])
-		permitted = {kind: sum(flt(p.duration) for p in permissions if p.permission_type == kind) / 60 for kind in ("Late Arrival", "Early Leave", "During Working Hours")}
-		permission_hours = sum(flt(p.duration) for p in permissions) / 3600
-		row.permission += permission_hours
+		row.permission += sum(flt(p.duration) for p in permissions) / 3600
 		row.permissions += len(permissions)
 
 		late = early = 0.0
-		if window and first:
-			minutes = max(0.0, (first - window[0]).total_seconds() / 60)
-			row.grace += min(minutes, cint(shift.late_entry_grace_period)) / 60
-			late = minutes - cint(shift.late_entry_grace_period)
-			late = max(0.0, late - permitted["Late Arrival"]) if late > 0 else 0.0
-		elif attendance and attendance.late_entry and not permitted["Late Arrival"]:
-			row.late_days += 1
-		if window and last:
-			minutes = max(0.0, (window[1] - last).total_seconds() / 60)
-			row.grace += min(minutes, cint(shift.early_exit_grace_period)) / 60
-			early = minutes - cint(shift.early_exit_grace_period)
-			early = max(0.0, early - permitted["Early Leave"]) if early > 0 else 0.0
-		elif attendance and attendance.early_exit and not permitted["Early Leave"]:
-			row.early_days += 1
+		if window and permissions:
+			# After a permission, from its bounds with no grace (permissions), and from the
+			# real check-ins: attendance marked before may have a permission's for its times.
+			if punches:
+				first, last = punches[0], (punches[-1] if len(punches) > 1 else None)
+			placed = [
+				frappe._dict(p, start=place(p.from_time, window[0]), end=place(p.to_time, window[0])) for p in permissions
+			]
+			logs = [log for log in ctx.logs.get(employee.name, []) if window[0] - timedelta(hours=3) <= log.time <= window[1] + timedelta(hours=5)]
+			analysis = analyze(logs, placed, first, last)
+			kinds = {p.permission_type for p in permissions}
+			for finding in analysis.findings:
+				if finding.kind == "Late Entry":
+					late += finding.minutes
+				elif finding.kind == "Early Exit":
+					early += finding.minutes
+				else:
+					# Coming back late is time away, as lateness is.
+					late += finding.minutes
+			if perms.LATE_ARRIVAL not in kinds and first:
+				minutes = max(0.0, (first - window[0]).total_seconds() / 60)
+				row.grace += min(minutes, cint(shift.late_entry_grace_period)) / 60
+				late += max(0.0, minutes - cint(shift.late_entry_grace_period))
+			if perms.EARLY_LEAVE not in kinds and last:
+				minutes = max(0.0, (window[1] - last).total_seconds() / 60)
+				row.grace += min(minutes, cint(shift.early_exit_grace_period)) / 60
+				early += max(0.0, minutes - cint(shift.early_exit_grace_period))
+			gaps = perms.gap_hours(analysis, first, last)
+		else:
+			gaps = 0.0
+			if window and first:
+				minutes = max(0.0, (first - window[0]).total_seconds() / 60)
+				row.grace += min(minutes, cint(shift.late_entry_grace_period)) / 60
+				late = max(0.0, minutes - cint(shift.late_entry_grace_period))
+			elif attendance and attendance.late_entry:
+				row.late_days += 1
+			if window and last:
+				minutes = max(0.0, (window[1] - last).total_seconds() / 60)
+				row.grace += min(minutes, cint(shift.early_exit_grace_period)) / 60
+				early = max(0.0, minutes - cint(shift.early_exit_grace_period))
+			elif attendance and attendance.early_exit:
+				row.early_days += 1
 		if late:
 			row.late += late / 60
 			row.late_days += 1
@@ -287,13 +325,21 @@ def _balance(employee, start, end, ctx):
 			row.early += early / 60
 			row.early_days += 1
 
-		worked = flt(attendance.working_hours) if attendance and flt(attendance.working_hours) > 0 else None
+		# Worked: from the real check-ins less the time away on a permission, when there is
+		# one (attendance marked before may count a permission's check-ins); else the
+		# attendance's working hours, else first to last check-in.
+		worked = None
+		if permissions and first and last:
+			worked = max(0.0, (last - first).total_seconds() / 3600 - gaps)
+		if worked is None:
+			worked = flt(attendance.working_hours) if attendance and flt(attendance.working_hours) > 0 else None
 		if worked is None and first and last:
 			worked = (last - first).total_seconds() / 3600
 		if worked is None:
 			worked = expected
 			row.unpunched_days += 1
-		worked = max(0.0, worked - permitted["During Working Hours"] / 60)
+		# The permission's hours are counted apart: not again as worked within the shift.
+		expected = max(0.0, expected - sum(flt(p.duration) for p in permissions) / 3600)
 		row.worked += worked
 		row.worked_in_shift += min(worked, expected)
 		ctx_overtime(row, employee, day, ctx)
