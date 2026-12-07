@@ -152,9 +152,9 @@ def get_team_today():
 	first_in = dict(
 		frappe.db.sql(
 			"""select employee, min(time) from `tabEmployee Checkin`
-			where employee in %(team)s and time >= %(day)s and time < %(next)s and time <= %(now)s
+			where employee in %(team)s and time >= %(day)s and time < %(next)s
 			group by employee""",
-			{"team": tuple(team), "day": today, "next": add_days(today, 1), "now": now},
+			{"team": tuple(team), "day": today, "next": add_days(today, 1)},
 		)
 	)
 

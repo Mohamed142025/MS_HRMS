@@ -42,7 +42,7 @@
 			v-if="settings.data?.allow_employee_checkin_from_mobile_app"
 			type="button"
 			class="mt-4 flex h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-mint text-base font-bold text-brand-roots transition active:scale-[.98] disabled:opacity-60"
-			:disabled="checkins.list.loading || !context"
+			:disabled="checkins.list.loading"
 			@click="openConfirm"
 		>
 			<AppIcon :name="nextAction.action === 'IN' ? 'log-in' : 'log-out'" :size="20" :stroke-width="2" />
@@ -165,47 +165,27 @@ const checkins = createListResource({
 })
 checkins.reload()
 
-// From the site (get_checkin_context), kept current: its time, and whether the next
-// check-in is IN or OUT with the last check-in that decides it. The button and the state
-// both go by it, and the site checks in that way whatever this screen sends.
-const fetchedAt = ref(dayjs())
-async function loadContext() {
-	try {
-		const data = await call("ms_hrms.checkin_guard.get_checkin_context", { device: deviceId() })
-		fetchedAt.value = dayjs()
-		context.value = data
-		return data
-	} catch {
-		return null
-	}
-}
-// The site's time now: its time when last asked, moved on with the phone's clock.
-const siteNow = computed(() =>
-	context.value?.now ? dayjs(context.value.now).add(props.now.diff(fetchedAt.value), "millisecond") : props.now
-)
-
-// Only check-ins that have happened: one made ahead (for a permission approved for a later
-// day) is not the last one before its time.
-const pastLogs = computed(() => (checkins.data || []).filter((log) => !dayjs(log.time).isAfter(siteNow.value)))
-const lastLog = computed(() => pastLogs.value[0] || {})
+const lastLog = computed(() => {
+	if (checkins.list.loading || !checkins.data) return {}
+	return checkins.data[0] || {}
+})
 
 const nextAction = computed(() => {
-	return context.value?.next_log_type === "OUT"
+	return lastLog.value?.log_type === "IN"
 		? { action: "OUT", label: __("Check Out") }
 		: { action: "IN", label: __("Check In") }
 })
 
-const todayLogs = computed(() => pastLogs.value.filter((log) => dayjs(log.time).isSame(siteNow.value, "day")))
+const todayLogs = computed(() => (checkins.data || []).filter((log) => dayjs(log.time).isToday()))
 const firstIn = computed(() => {
 	const ins = todayLogs.value.filter((log) => log.log_type !== "OUT")
 	return ins.length ? dayjs(ins[ins.length - 1].time) : null
 })
 
-// "in" while checked in, "out" after checking out, "none" before the first check-in of
-// the shift: by the same check-in as the button.
+// "in" while checked in today, "out" after checking out, "none" before the first check-in.
 const state = computed(() => {
-	if (!context.value?.last_log) return "none"
-	return context.value.next_log_type === "OUT" ? "in" : "out"
+	if (!todayLogs.value.length) return "none"
+	return todayLogs.value[0].log_type === "OUT" ? "out" : "in"
 })
 
 const stateLabel = computed(() => {
@@ -216,7 +196,7 @@ const stateLabel = computed(() => {
 
 const elapsed = computed(() => {
 	if (!firstIn.value) return "0:00:00"
-	const end = state.value === "out" && todayLogs.value.length ? dayjs(todayLogs.value[0].time) : siteNow.value
+	const end = state.value === "out" ? dayjs(todayLogs.value[0].time) : props.now
 	const seconds = Math.max(end.diff(firstIn.value, "second"), 0)
 	const pad = (value) => String(value).padStart(2, "0")
 	return `${Math.floor(seconds / 3600)}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`
@@ -279,12 +259,15 @@ const fetchLocation = () => {
 }
 
 function openConfirm() {
-	checkinTimestamp.value = siteNow.value.format("YYYY-MM-DD HH:mm:ss")
-	// The check-in is at the site's time; shown here as it is. Asked again, as whether
-	// this phone may check in, or the direction, may have changed.
-	loadContext().then((data) => {
-		if (data) checkinTimestamp.value = dayjs(data.now).format("YYYY-MM-DD HH:mm:ss")
-	})
+	checkinTimestamp.value = dayjs().format("YYYY-MM-DD HH:mm:ss")
+	context.value = null
+	// The check-in is at the site's time; shown here as it is.
+	call("ms_hrms.checkin_guard.get_checkin_context", { device: deviceId() })
+		.then((data) => {
+			context.value = data
+			checkinTimestamp.value = dayjs(data.now).format("YYYY-MM-DD HH:mm:ss")
+		})
+		.catch(() => {})
 
 	if (settings.data?.allow_geolocation_tracking) {
 		fetchLocation()
@@ -308,7 +291,6 @@ const submitLog = (logType) => {
 		{
 			onSuccess() {
 				confirming.value = false
-				loadContext()
 				emit("logged")
 				toast({
 					title: __("Success"),
@@ -338,23 +320,15 @@ const submitLog = (logType) => {
 function onListUpdate(data) {
 	if (data.doctype == DOCTYPE) {
 		checkins.reload()
-		loadContext()
 	}
 }
 
-// The direction can change with time alone (a shift ending, a permission's time coming).
-const CONTEXT_MINUTES = 5
-let contextTimer = null
-
 onMounted(() => {
-	loadContext()
-	contextTimer = setInterval(loadContext, CONTEXT_MINUTES * 60 * 1000)
 	socket.emit("doctype_subscribe", DOCTYPE)
 	socket.on("list_update", onListUpdate)
 })
 
 onBeforeUnmount(() => {
-	clearInterval(contextTimer)
 	socket.emit("doctype_unsubscribe", DOCTYPE)
 	socket.off("list_update", onListUpdate)
 })

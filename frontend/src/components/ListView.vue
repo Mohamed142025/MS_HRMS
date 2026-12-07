@@ -246,9 +246,6 @@ const detailViewRoute = computed(() => {
 	return `${props.doctype.replace(/\s+/g, "")}DetailView`
 })
 
-// When the list was last read from its start (check-ins after it are not shown yet).
-const listedAt = ref(dayjs())
-
 const defaultFilters = computed(() => {
 	const filters = []
 
@@ -265,11 +262,6 @@ const defaultFilters = computed(() => {
 		filters.push([props.doctype, "employee", "!=", employee.data.name])
 	} else {
 		filters.push([props.doctype, "employee", "=", employee.data.name])
-	}
-
-	// Check-ins made ahead (a permission approved for a later day) show once their time comes.
-	if (props.doctype === "Employee Checkin") {
-		filters.push([props.doctype, "time", "<=", listedAt.value.format("YYYY-MM-DD HH:mm:ss")])
 	}
 
 	return filters
@@ -392,7 +384,6 @@ function clearFilters() {
 function fetchDocumentList(start = 0) {
 	if (start === 0) {
 		hasNextPage.value = true
-		listedAt.value = dayjs()
 	}
 
 	if (useClientList.value) {

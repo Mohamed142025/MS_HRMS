@@ -8,20 +8,14 @@
   Check-in Device). On another phone the app is closed to them and a check-in is blocked
   or, as HR Settings may say instead, recorded and marked for review, until HR resets the
   registered device on the employee. The desk is not affected.
-- Direction: whether an employee checking themselves in is checking in or out is the
-  site's to say, from their last check-in up to now within their shift (next_log_type),
-  whatever the app sends: check-ins made ahead, such as those of a permission approved
-  for a later day, are not counted before their time.
 - Location: when HR Settings track check-in locations, the phone's location is asked of an
   employee checking themselves in only. Check-ins made for them (by an approved Permission
   Request, the biometric device's imports, HR) carry no location and are not held to it.
 """
 
-from datetime import timedelta
-
 import frappe
 from frappe import _
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import now_datetime
 from hrms.hr.doctype.employee_checkin.employee_checkin import EmployeeCheckin as HRMSEmployeeCheckin
 
 DEVICE_FIELD = "custom_checkin_device"
@@ -32,11 +26,6 @@ BLOCK = "Block the App and Check-in"
 REVIEW = "Allow and Mark for Review"
 # The values before they were named for what they do.
 OLD_VALUES = {"Block": BLOCK, "Record for Review": REVIEW}
-# Check-ins that count for the next one's direction: those of the shift the employee is in,
-# from its start (less the time check-in may begin before it). After a shift ends they
-# still count for this long, to check out late; with no shift, for the second one.
-AFTER_SHIFT = timedelta(hours=6)
-WITHOUT_SHIFT = timedelta(hours=16)
 
 
 def setup():
@@ -142,9 +131,8 @@ def device_state(employee, device):
 def before_insert(doc, method=None):
 	if not is_self_checkin(doc):
 		return
-	# The site's clock, not the phone's, and the direction the site works out from it.
+	# The site's clock, not the phone's.
 	doc.time = now_datetime()
-	doc.log_type = next_log_type(doc.employee, get_datetime(doc.time))[0]
 
 	device = (doc.get("custom_app_device") or "").strip()[:140]
 	doc.custom_app_device = device
@@ -174,44 +162,6 @@ def before_insert(doc, method=None):
 				title=_("Another Phone"),
 			)
 		doc.custom_device_check = "Other Device"
-
-
-def get_counting_since(employee, now):
-	"""Since when the employee's check-ins count for the direction of one made now."""
-	from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift_timings
-
-	shifts = [shift for shift in get_employee_shift_timings(employee, now, True) if shift]
-	for shift in shifts:
-		if shift.actual_start <= now <= (shift.actual_end or shift.end_datetime):
-			return shift.actual_start
-	ended = [shift for shift in shifts if shift.end_datetime <= now]
-	if ended:
-		shift = max(ended, key=lambda shift: shift.end_datetime)
-		late = shift.end_datetime + AFTER_SHIFT
-		return shift.actual_start if now <= late else late
-	return now - WITHOUT_SHIFT
-
-
-def next_log_type(employee, now=None):
-	"""IN or OUT for a check-in made now, and the last check-in it follows (or None): the
-	opposite of that one's, among the check-ins since get_counting_since and not after now.
-	Check-ins with no direction (devices that alternate) are counted in turn."""
-	now = get_datetime(now) if now else now_datetime()
-	logs = frappe.db.sql(
-		"""select name, time, log_type from `tabEmployee Checkin`
-		where employee = %(employee)s and time >= %(since)s and time <= %(now)s
-		order by time desc, creation desc""",
-		{"employee": employee, "since": get_counting_since(employee, now), "now": now},
-		as_dict=True,
-	)
-	if not logs:
-		return "IN", None
-	last = logs[0]
-	if last.log_type in ("IN", "OUT"):
-		was_in = last.log_type == "IN"
-	else:
-		was_in = len(logs) % 2 == 1
-	return ("OUT" if was_in else "IN"), last
 
 
 def register(employee, device, device_name):
@@ -255,18 +205,13 @@ def record_blocked_attempt(employee, device_name, log_type):
 
 @frappe.whitelist()
 def get_checkin_context(device=None):
-	"""For the app's check-in panel and sheet: the site's time, whether the next check-in is
-	IN or OUT and the last one it follows, and whether this phone may check in."""
+	"""For the app's check-in sheet: the site's time, and whether this phone may check in."""
 	from hrms.api import get_current_employee
 
 	employee = get_current_employee()
 	state = device_state(employee, device) if employee else "new"
-	now = now_datetime()
-	log_type, last = next_log_type(employee, now) if employee else ("IN", None)
 	return {
-		"now": str(now),
-		"next_log_type": log_type,
-		"last_log": {"time": str(last.time), "log_type": last.log_type} if last else None,
+		"now": str(now_datetime()),
 		"device": state,
 		"blocked": state == "other" and frappe.db.get_single_value("HR Settings", POLICY_FIELD) != REVIEW,
 	}

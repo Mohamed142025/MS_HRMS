@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, now_datetime, nowdate
+from frappe.utils import add_days, add_months, cint, flt, get_datetime, get_first_day, get_last_day, getdate, nowdate
 
 from hrms.utils.holiday_list import get_holiday_list_for_employee
 
@@ -79,8 +79,7 @@ class _Context:
 
 	def __init__(self, names, start, end):
 		self.start, self.end = start, end
-		# Check-ins made ahead (a permission approved for later) count once their time comes.
-		params = {"names": names, "from": start, "to": end, "to_next": add_days(end, 1), "now": now_datetime()}
+		params = {"names": names, "from": start, "to": end, "to_next": add_days(end, 1)}
 		self.assignments = defaultdict(list)
 		for row in frappe.db.sql(
 			"""select employee, shift_type, start_date, end_date from `tabShift Assignment`
@@ -101,7 +100,6 @@ class _Context:
 		for row in frappe.db.sql(
 			"""select employee, time, log_type from `tabEmployee Checkin`
 			where employee in %(names)s and time >= %(from)s and time < date_add(%(to_next)s, interval 1 day)
-			and time <= %(now)s
 			order by time""",
 			params, as_dict=True,
 		):
