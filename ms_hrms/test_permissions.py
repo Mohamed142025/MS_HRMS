@@ -140,6 +140,20 @@ class UnitTestPermissionPenalties(PermissionTestCase):
 		)
 		self.assertIn("No check-in to come back", row["remarks"])
 
+	def test_hr_decides_a_day_with_no_check_in_to_come_back(self):
+		self.permit("During Working Hours", "12:00:00", "13:00:00")
+		self.add_attendance(self.employee, in_time="09:00:00", out_time="17:00:00")
+		for kind, time in (("IN", "09:00:00"), ("OUT", "12:00:00"), ("OUT", "17:00:00")):
+			self.add_checkin(self.employee, kind, time)
+		doc = self.make_processing(self.employee)
+		self.assert_refused("Resolve all Review Required", self.submit, doc)
+		# HR finds the employee came back on time: no deduction.
+		doc = frappe.get_doc(doc.doctype, doc.name)
+		doc.details[0].update({"deduction_type": "No Deduction", "deduction_value": 0, "deduction_amount": 0})
+		doc.save()
+		self.submit(doc)
+		self.assertEqual((doc.docstatus, doc.grand_total, self.get_salaries(doc)), (1, 0, []))
+
 	def test_no_check_out_for_the_permission(self):
 		self.assertEqual(self.during_work("09:00:00", "17:00:00"), [])
 
@@ -278,6 +292,16 @@ class UnitTestPermissionRules(PermissionTestCase):
 
 	def test_approving_makes_no_check_ins(self):
 		self.assertFalse(hasattr(PermissionRequest, "create_employee_checkins"))
+
+	def test_old_check_ins_stay_when_their_permission_is_cancelled(self):
+		name = self.permit("Late Arrival", "09:00:00", "11:00:00")
+		checkin = self.add_checkin(self.employee, "IN", "09:00:00", custom_permission_request=name)
+		doc = frappe.get_doc("Permission Request", name)
+		doc._doc_before_save = frappe.copy_doc(doc)
+		doc._doc_before_save.status = "Approved"
+		doc.status = "Cancelled"
+		doc.run_method("on_update")
+		self.assertTrue(frappe.db.exists("Employee Checkin", checkin))
 
 
 class UnitTestPermissionCheckIns(PermissionTestCase):

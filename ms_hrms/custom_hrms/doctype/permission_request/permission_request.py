@@ -129,7 +129,7 @@ class PermissionRequest(Document):
     ms_hrms.shift_attendance), and again when it is approved, stops
     being approved, or changes while approved
     (ms_hrms.permission_attendance). Check-ins a permission made before
-    are deleted with it.
+    stay as they are, and are not counted.
     """
 
     # =========================================================================
@@ -238,7 +238,8 @@ class PermissionRequest(Document):
         # A permission makes no check-ins: the attendance of its day is worked
         # out again with it (ms_hrms.permission_attendance, ms_hrms.permissions)
         # when it is approved, stops being approved, or changes while approved.
-        # Check-ins a permission made before are removed with it.
+        # Check-ins a permission made before stay; they are not counted
+        # (ms_hrms.permissions.real_checkins).
         # ---------------------------------------------------------------------
 
         previous = self.get_doc_before_save()
@@ -255,7 +256,6 @@ class PermissionRequest(Document):
         if previous:
             shift_days |= shift_days_of(previous)
         shift_days |= get_shift_days(self.name)
-        self.delete_employee_checkins()
         recalculate_attendance(self, shift_days)
 
     def on_cancel(self):
@@ -276,7 +276,6 @@ class PermissionRequest(Document):
             return
 
         shift_days = shift_days_of(self) | get_shift_days(self.name)
-        self.delete_employee_checkins()
         recalculate_attendance(self, shift_days)
 
     # =========================================================================
@@ -1671,45 +1670,6 @@ class PermissionRequest(Document):
             self.get(field) != previous_doc.get(field)
             for field in checkin_relevant_fields
         )
-
-    # =========================================================================
-    # Employee Checkin
-    # =========================================================================
-
-    def delete_employee_checkins(self):
-        """
-        Delete all Employee Checkin records created by this
-        Permission Request.
-
-        Only Checkins explicitly linked to this
-        Permission Request are deleted.
-        """
-
-        if not frappe.get_meta("Employee Checkin").has_field(
-            "custom_permission_request"
-        ):
-            return
-
-        checkin_names = frappe.get_all(
-            "Employee Checkin",
-            filters={
-                "custom_permission_request": self.name,
-            },
-            pluck="name",
-        )
-
-        if not checkin_names:
-            return
-
-        for checkin_name in checkin_names:
-
-            frappe.delete_doc(
-                "Employee Checkin",
-                checkin_name,
-                ignore_permissions=True,
-                force=True,
-            )
-
 
 # =============================================================================
 # API
