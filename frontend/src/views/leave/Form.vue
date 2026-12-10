@@ -164,7 +164,7 @@ watch(
 		}
 		currEmployee.value = employee_id
 		leaveTypes.fetch({ employee: currEmployee.value, date: today })
-		leaveApprovalDetails.fetch({ employee: currEmployee.value })		
+		leaveApprovalDetails.fetch({ doctype: "Leave Application", employee: currEmployee.value })
 	}
 )
 watch(

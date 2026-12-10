@@ -223,7 +223,7 @@ watch(
 			setFormReadOnly()
 		}
 		currEmployee.value = employee_id
-		expenseApproverDetails.fetch({ employee: currEmployee.value })
+		expenseApproverDetails.fetch({ doctype: "Expense Claim", employee: currEmployee.value })
 		employeeCurrency.fetch()
 	},
 )
