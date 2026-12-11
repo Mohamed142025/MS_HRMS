@@ -132,7 +132,8 @@ const DOCTYPE = "Employee Checkin"
 const props = defineProps({
 	// The clock the home screen ticks while it is shown (a dayjs object).
 	now: { type: Object, required: true },
-	// Today's shift: { name, start: "HH:mm", end: "HH:mm" }.
+	// Today's shift: { name, start: "HH:mm", end: "HH:mm", check_out_after: minutes a
+	// check-out still counts after the end }.
 	shift: { type: Object, default: null },
 })
 const emit = defineEmits(["logged"])
@@ -208,7 +209,25 @@ const state = computed(() => {
 	return context.value.next_log_type === "OUT" ? "in" : "out"
 })
 
+// Today's latest check-in, when it is a check-out: the hours stop there, also after the
+// shift's check-out window has closed and the site waits for the next shift's check-in.
+const todayOut = computed(() => (todayLogs.value[0]?.log_type === "OUT" ? dayjs(todayLogs.value[0].time) : null))
+
+// Checked in today but not out, and the site no longer counts it (its check-out window
+// closed): the hours stop where that window closed, not running on until midnight.
+const checkOutClosed = computed(() => {
+	const last = todayLogs.value[0]
+	if (state.value !== "none" || !last || last.log_type === "OUT") return null
+	let closed
+	if (shiftWindow.value) {
+		if (props.shift.check_out_after == null) return null // a site not yet updated
+		closed = shiftWindow.value.end.add(props.shift.check_out_after, "minute")
+	} else closed = dayjs(last.time).add(16, "hour") // no shift: as checkin_guard.WITHOUT_SHIFT
+	return closed.isBefore(siteNow.value) ? closed : null
+})
+
 const stateLabel = computed(() => {
+	if (state.value === "none" && todayOut.value) return __("Checked out")
 	if (state.value === "none" && lastLog.value?.log_type === "IN")
 		return __("No check-out since {0}", [dayjs(lastLog.value.time).format("D MMM")])
 	return { in: __("At work now"), out: __("Checked out"), none: __("Not checked in yet") }[state.value]
@@ -216,7 +235,7 @@ const stateLabel = computed(() => {
 
 const elapsed = computed(() => {
 	if (!firstIn.value) return "0:00:00"
-	const end = state.value === "out" && todayLogs.value.length ? dayjs(todayLogs.value[0].time) : siteNow.value
+	const end = todayOut.value || checkOutClosed.value || siteNow.value
 	const seconds = Math.max(end.diff(firstIn.value, "second"), 0)
 	const pad = (value) => String(value).padStart(2, "0")
 	return `${Math.floor(seconds / 3600)}:${pad(Math.floor((seconds % 3600) / 60))}:${pad(seconds % 60)}`

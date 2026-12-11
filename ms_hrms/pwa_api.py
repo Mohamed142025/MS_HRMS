@@ -675,7 +675,14 @@ def _shift_type(name):
 	return frappe.get_cached_value(
 		"Shift Type",
 		name,
-		["name", "start_time", "end_time", "late_entry_grace_period", "early_exit_grace_period"],
+		[
+			"name",
+			"start_time",
+			"end_time",
+			"late_entry_grace_period",
+			"early_exit_grace_period",
+			"allow_check_out_after_shift_end_time",
+		],
 		as_dict=True,
 	)
 
@@ -894,7 +901,17 @@ def _shift_hours(shift):
 def _shift_times(shift):
 	if not shift:
 		return None
-	return {"name": shift.name, "start": _clock(_minutes(shift.start_time)), "end": _clock(_minutes(shift.end_time))}
+	from ms_hrms.checkin_guard import AFTER_SHIFT
+
+	# How long after the end a check-out still counts (as checkin_guard.get_counting_since
+	# has it): the shift's own check-out window, or AFTER_SHIFT if longer.
+	after = max(cint(shift.get("allow_check_out_after_shift_end_time")), int(AFTER_SHIFT.total_seconds() // 60))
+	return {
+		"name": shift.name,
+		"start": _clock(_minutes(shift.start_time)),
+		"end": _clock(_minutes(shift.end_time)),
+		"check_out_after": after,
+	}
 
 
 def _clock(minutes):
