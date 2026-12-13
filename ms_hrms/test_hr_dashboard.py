@@ -37,7 +37,10 @@ def person(employee, performance, discipline, **values):
 	return row
 
 
-def data(overtime=None):
+def data(overtime=None, employees=()):
+	"""The dashboard's data for these employees, as Data has it: every employee in the
+	period has a Person, with no overtime unless given."""
+	overtime = {**{name: [0] * len(MONTHS) for name in employees}, **(overtime or {})}
 	people = {
 		name: SimpleNamespace(monthly_overtime=dict(zip(MONTHS, hours)), overtime_cost=0)
 		for name, hours in (overtime or {}).items()
@@ -74,7 +77,7 @@ class TestHRDashboard(FrappeTestCase):
 			person("unrewarded", 88, 92, months_since_raise=30),
 			person("single_low", 50, 85),
 		]
-		result = _decisions(people, data(), SETTINGS, True)
+		result = _decisions(people, data(employees=[e["employee"] for e in people]), SETTINGS, True)
 		names = {key: [e["employee"] for e in value] for key, value in result.items() if key != "by_employee"}
 		self.assertIn("star", names["reward"])
 		self.assertEqual(names["review"], ["weak"])
@@ -90,7 +93,7 @@ class TestHRDashboard(FrappeTestCase):
 
 	def test_review_needs_every_month_low(self):
 		mixed = person("mixed", 50, 60, monthly_performance=[50, 72, 48])
-		result = _decisions([mixed], data(), SETTINGS, False)
+		result = _decisions([mixed], data(employees=["mixed"]), SETTINGS, False)
 		self.assertEqual(result["review"], [])
 		self.assertNotIn("replacement_cost", (result["improve"] or [{}])[0])
 
