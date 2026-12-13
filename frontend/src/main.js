@@ -25,6 +25,7 @@ import getIonicConfig from "@/utils/ionicConfig"
 
 import FrappePushNotification from "../public/frappe-push-notification"
 import { movePushSubscription, reportPushError } from "@/composables/pushNotifications"
+import { primeDeviceId } from "@/utils/deviceId"
 
 /* Core CSS required for Ionic components to work properly */
 import "@ionic/vue/css/core.css"
@@ -147,7 +148,8 @@ router.isReady().then(async () => {
 		})
 	}
 
-	await translationsPlugin.isReady();
+	// The phone's check-in id from whichever store still has it, before anything asks for it.
+	await Promise.all([translationsPlugin.isReady(), primeDeviceId()])
 	registerServiceWorker()
 	app.mount("#app")
 	hideSplash()

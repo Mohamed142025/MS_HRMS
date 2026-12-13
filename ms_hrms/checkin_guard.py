@@ -168,6 +168,7 @@ def before_insert(doc, method=None):
 				employee=doc.employee,
 				device_name=doc.custom_app_device_name,
 				log_type=doc.log_type,
+				device=device,
 			)
 			frappe.throw(
 				_("This phone is not your registered device for check-in. Ask HR to register it."),
@@ -252,15 +253,23 @@ def register_device(device=None, device_name=None):
 	blocked = state == "other" and frappe.db.get_single_value("HR Settings", POLICY_FIELD) != REVIEW
 	if blocked:
 		frappe.get_doc("Employee", employee).add_comment(
-			"Info", _("App opened on another phone ({0}) and closed to the employee.").format(device_name or _("unknown"))
+			"Info", _("App opened on another phone ({0}) and closed to the employee.").format(phone_label(device_name, device))
 		)
 	return {"state": state, "blocked": blocked}
 
 
-def record_blocked_attempt(employee, device_name, log_type):
+def phone_label(device_name, device=None):
+	"""The refused phone for HR: its name and the start of its id. The same phone under a
+	new id (its app data cleared) shows the same name with another id; another phone, another
+	name."""
+	name = device_name or _("unknown")
+	return f"{name} · {device[:8]}" if device else name
+
+
+def record_blocked_attempt(employee, device_name, log_type, device=None):
 	frappe.get_doc("Employee", employee).add_comment(
 		"Info",
-		_("Check-in ({0}) blocked: from another phone ({1}).").format(_(log_type or "IN"), device_name or _("unknown")),
+		_("Check-in ({0}) blocked: from another phone ({1}).").format(_(log_type or "IN"), phone_label(device_name, device)),
 	)
 
 
