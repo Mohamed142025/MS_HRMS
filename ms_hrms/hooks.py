@@ -39,6 +39,7 @@ after_migrate = [
 	"ms_hrms.advance_repayment.setup",
 	"ms_hrms.checkin_guard.setup",
 	"ms_hrms.hr_dashboard.setup",
+	"ms_hrms.public_holiday_work.setup",
 ]
 
 # The desk's app switcher opens HR Setup for Frappe HR (hr_app).
@@ -274,6 +275,8 @@ doc_events = {
 		"on_cancel": "ms_hrms.advance_repayment.on_payment_cancel",
 	},
 	"Salary Slip": {
+		# Public Holiday Working Days, before the components are calculated.
+		"before_validate": "ms_hrms.public_holiday_work.set_public_holiday_days",
 		"on_submit": [
 			"ms_hrms.app_notifications.on_salary_slip_submit",
 			"ms_hrms.advance_repayment.on_salary_slip_submit",

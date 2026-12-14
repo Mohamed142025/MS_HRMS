@@ -9142,3 +9142,11 @@ msgstr "المطلوب {0}، واشتغل {1} (من الدخول للخروج)."
 #: ms_hrms/custom_hrms/services/attendance_penalty.py
 msgid "Approved permissions {0}: {1}."
 msgstr "أذون معتمدة {0}: {1}."
+
+#: ms_hrms/public_holiday_work.py
+msgid "Public Holiday Working Days"
+msgstr "أيام العمل في الإجازات الرسمية"
+
+#: ms_hrms/public_holiday_work.py
+msgid "Attendance on public holidays in the period (Half Day counts as half). Use it in a component's formula, e.g. base / 30 * 2 * custom_public_holiday_days."
+msgstr "الحضور في الإجازات الرسمية خلال الفترة (نص اليوم يتحسب نص). استخدمه في معادلة المكون، مثلًا base / 30 * 2 * custom_public_holiday_days."
