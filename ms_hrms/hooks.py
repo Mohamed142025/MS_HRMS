@@ -39,6 +39,7 @@ after_migrate = [
 	"ms_hrms.advance_repayment.setup",
 	"ms_hrms.checkin_guard.setup",
 	"ms_hrms.hr_dashboard.setup",
+	"ms_hrms.sick_leave.setup",
 ]
 
 # The desk's app switcher opens HR Setup for Frappe HR (hr_app).
@@ -248,9 +249,15 @@ doc_events = {
 		"before_cancel": "ms_hrms.penalty_guard.before_leave_cancel",
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
 		# The same request twice (request_duplicates); Shift and Attendance Requests too.
-		"validate": "ms_hrms.request_duplicates.validate",
+		"validate": [
+			"ms_hrms.request_duplicates.validate",
+			# A sick leave with compensation tiers is taken in whole days (sick_leave).
+			"ms_hrms.sick_leave.validate_leave_application",
+		],
 		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
 	},
+	# A sick leave's compensation tiers (sick_leave).
+	"Leave Type": {"validate": "ms_hrms.sick_leave.validate_leave_type"},
 	"Expense Claim": {
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
 		"on_submit": "ms_hrms.advance_repayment.on_expense_claim_submit",
@@ -278,6 +285,8 @@ doc_events = {
 		"on_cancel": "ms_hrms.advance_repayment.on_payment_cancel",
 	},
 	"Salary Slip": {
+		# Sick leave deduction days, by the leave type's compensation tiers (sick_leave).
+		"before_validate": "ms_hrms.sick_leave.set_sick_leave",
 		"on_submit": [
 			"ms_hrms.app_notifications.on_salary_slip_submit",
 			"ms_hrms.advance_repayment.on_salary_slip_submit",

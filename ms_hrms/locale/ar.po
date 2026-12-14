@@ -9114,3 +9114,103 @@ msgstr "رجع {0} من السلفة من غير المرتب: الأقساط ا
 #: ms_hrms/advance_repayment.py
 msgid "{0} of the advance is to be repaid again: added as an installment after the last."
 msgstr "{0} من السلفة لازم يتسدد تاني: اتضاف قسط بعد آخر قسط."
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave with Compensation Tiers"
+msgstr "إجازة مرضية بنسب تعويض"
+
+#: ms_hrms/sick_leave.py
+msgid "Paid in part by the tiers below, by the days taken in the calendar year; the rest of a day's pay is deducted by a component using the salary slip's Sick Leave Deduction Days. Taken in whole days."
+msgstr "تُدفع جزئيًا حسب الشرائح التالية، وفقًا للأيام المأخوذة في السنة الميلادية، والباقي من أجر اليوم يُخصم بمكون يستخدم «أيام خصم الإجازة المرضية» في قسيمة الراتب. تؤخذ أيامًا كاملة."
+
+#: ms_hrms/sick_leave.py
+msgid "Compensation Tiers"
+msgstr "شرائح التعويض"
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave"
+msgstr "الإجازة المرضية"
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave Days"
+msgstr "أيام الإجازة المرضية"
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave Deduction Days"
+msgstr "أيام خصم الإجازة المرضية"
+
+#: ms_hrms/sick_leave.py
+msgid "Each sick leave day, the part of a day's pay its tier does not pay. Use it in a deduction's formula, e.g. base / 30 * custom_sick_deduction_days."
+msgstr "عن كل يوم إجازة مرضية: الجزء من أجر اليوم الذي لا تدفعه شريحته. استخدمه في معادلة مكون الخصم، مثلًا base / 30 * custom_sick_deduction_days."
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave Details"
+msgstr "تفاصيل الإجازة المرضية"
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave Taken This Year"
+msgstr "الإجازة المرضية المأخوذة هذه السنة"
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave Tier"
+msgstr "شريحة إجازة مرضية"
+
+#: ms_hrms/sick_leave.py
+msgid "Sick Leave Deduction Detail"
+msgstr "تفاصيل خصم الإجازة المرضية"
+
+#: ms_hrms/sick_leave.py
+msgid "From Day"
+msgstr "من يوم"
+
+#: ms_hrms/sick_leave.py
+msgid "To Day"
+msgstr "إلى يوم"
+
+#: ms_hrms/sick_leave.py
+msgid "Compensation (%)"
+msgstr "نسبة التعويض (%)"
+
+#: ms_hrms/sick_leave.py
+msgid "Deduction Days"
+msgstr "أيام الخصم"
+
+#: ms_hrms/sick_leave.py
+msgid "The sick leave days taken in the calendar year, counted from 1."
+msgstr "أيام الإجازة المرضية المأخوذة في السنة الميلادية، بالعدّ من 1."
+
+#: ms_hrms/sick_leave.py
+msgid "The part of a day's pay the employee is paid for each of these days."
+msgstr "الجزء من أجر اليوم الذي يُصرف للموظف عن كل يوم من هذه الأيام."
+
+#: ms_hrms/sick_leave.py
+msgid "The compensation for sick leave days, by how many were taken in the calendar year."
+msgstr "تعويض أيام الإجازة المرضية حسب عدد الأيام المأخوذة في السنة الميلادية."
+
+#: ms_hrms/sick_leave.py
+msgid "A sick leave with compensation tiers is neither Leave Without Pay nor Partially Paid Leave: its deduction would be made twice."
+msgstr "الإجازة المرضية بنسب تعويض لا تكون «إجازة بدون أجر» ولا «إجازة مدفوعة جزئيًا»: وإلا سيتكرر الخصم."
+
+#: ms_hrms/sick_leave.py
+msgid "Set the compensation tiers of the sick leave."
+msgstr "حدد شرائح تعويض الإجازة المرضية."
+
+#: ms_hrms/sick_leave.py
+msgid "Row {0}: the tiers follow one another from day 1, so this one starts from day {1}."
+msgstr "صف {0}: الشرائح متتالية من اليوم 1، لذا تبدأ هذه الشريحة من اليوم {1}."
+
+#: ms_hrms/sick_leave.py
+msgid "Row {0}: To Day is before From Day."
+msgstr "صف {0}: «إلى يوم» قبل «من يوم»."
+
+#: ms_hrms/sick_leave.py
+msgid "Row {0}: the compensation is between 0% and 100%."
+msgstr "صف {0}: نسبة التعويض بين 0% و100%."
+
+#: ms_hrms/sick_leave.py
+msgid "{0} is taken in whole days, not half days."
+msgstr "{0} تؤخذ أيامًا كاملة، وليس أنصاف أيام."
+
+#: ms_hrms/sick_leave.py
+msgid "{0}: {1} days taken this year before the period, {2} by its end, of {3}."
+msgstr "{0}: {1} يوم مأخوذة هذه السنة قبل الفترة، و{2} بنهايتها، من {3}."
