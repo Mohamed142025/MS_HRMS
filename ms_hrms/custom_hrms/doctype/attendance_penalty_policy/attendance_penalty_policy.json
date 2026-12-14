@@ -94,7 +94,8 @@
             "default": "0",
             "fieldname": "exit_grace_period",
             "fieldtype": "Int",
-            "label": "Exit Grace Period"
+            "label": "Exit Grace Period",
+            "depends_on": "eval:doc.calculation_method!='Daily Shortfall' || doc.latest_arrival_hours > 0"
         },
         {
             "default": "0",
@@ -181,5 +182,5 @@
     ],
     "sort_field": "modified",
     "sort_order": "DESC",
-    "modified": "2026-12-14 12:00:00.000000"
+    "modified": "2026-12-15 12:00:00.000000"
 }
