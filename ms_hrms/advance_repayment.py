@@ -26,6 +26,7 @@ except ImportError:  # Frappe before N_ (16.27): marks a string for translation 
 		return msg
 
 from frappe.query_builder import DocType
+from frappe.query_builder.functions import Abs, Sum
 from frappe.utils import add_months, cint, flt, fmt_money, get_first_day, getdate, today
 
 from ms_hrms.app_notifications import safe
@@ -150,11 +151,59 @@ def setup():
 
 
 def owed(doc):
-	"""What the schedule repays: the paid amount not claimed back, or the amount asked for
-	while unpaid."""
+	"""What the schedule repays: the paid amount not settled by an expense claim nor returned
+	other than from salary, or the amount asked for while unpaid."""
+	precision = doc.precision("advance_amount")
 	if flt(doc.paid_amount):
-		return flt(flt(doc.paid_amount) - flt(doc.claimed_amount), doc.precision("advance_amount"))
-	return flt(doc.advance_amount, doc.precision("advance_amount"))
+		return flt(flt(doc.paid_amount) - flt(doc.claimed_amount) - returned_outside_payroll(doc), precision)
+	return flt(doc.advance_amount, precision)
+
+
+def returned_outside_payroll(doc):
+	"""Returned by a return entry or a payment back. The payroll's journal entries are left
+	out: what they return is the installments themselves."""
+	if doc.is_new() or not doc.advance_account:
+		return 0
+	ledger = DocType("Advance Payment Ledger Entry")
+	row = DocType("Journal Entry Account")
+	payroll_entries = frappe.qb.from_(row).select(row.parent).where(row.reference_type == "Payroll Entry")
+	payable = frappe.get_cached_value("Account", doc.advance_account, "account_type") == "Payable"
+	returned = (
+		frappe.qb.from_(ledger)
+		.select(Abs(Sum(ledger.amount)))
+		.where(ledger.company == doc.company)
+		.where(ledger.delinked == 0)
+		.where(ledger.against_voucher_type == "Employee Advance")
+		.where(ledger.against_voucher_no == doc.name)
+		.where(ledger.voucher_type != "Expense Claim")
+		.where(ledger.amount > 0 if payable else ledger.amount < 0)
+		.where(~((ledger.voucher_type == "Journal Entry") & ledger.voucher_no.isin(payroll_entries)))
+	).run()[0][0]
+	return flt(returned)
+
+
+def payroll_start_day(employee=None, company=None):
+	"""The day salary periods start on, from the latest salary slips (1: calendar months)."""
+	for filters in ({"employee": employee}, {"company": company}):
+		if not all(filters.values()):
+			continue
+		start = frappe.db.get_value(
+			"Salary Slip", {**filters, "docstatus": ["!=", 2]}, "start_date", order_by="start_date desc"
+		)
+		if start:
+			return getdate(start).day
+	return 1
+
+
+def payroll_month(employee=None, company=None, day=None):
+	"""The month (its first day) of the salary period a day is in. A period is named for the
+	month it ends in: periods from the 26th to the 25th are next month's from the 26th on."""
+	day = getdate(day or today())
+	month = get_first_day(day)
+	start_day = payroll_start_day(employee, company)
+	if start_day > 1 and day.day >= start_day:
+		month = add_months(month, 1)
+	return month
 
 
 def month_label(value, lang=None):
@@ -209,10 +258,12 @@ def get_planned_advance(name):
 	return doc
 
 
-def check_month(value):
+def check_month(value, doc):
+	"""A month whose salary period has not ended: the current one or a later one."""
 	month = get_first_day(value)
-	if month < get_first_day(today()):
-		frappe.throw(_("Choose this month or a later one."))
+	current = payroll_month(doc.employee, doc.company)
+	if month < current:
+		frappe.throw(_("Choose {0} or a later month: the salary period of the months before it has ended.").format(month_label(current)))
 	return month
 
 
@@ -247,9 +298,11 @@ def build_schedule(doc, months, start):
 	if not frappe.db.get_single_value("Payroll Settings", COMPONENT_FIELD):
 		frappe.throw(_("Set the Advance Repayment Component in Payroll Settings first."))
 
-	start = check_month(start)
+	start = check_month(start, doc)
 	precision = doc.precision("advance_amount")
 	total = owed(doc)
+	if total <= 0:
+		frappe.throw(_("Nothing is left of this advance to repay from salary."))
 	installment = math.floor(total / months) if total >= months else flt(total / months, precision)
 	doc.set(SCHEDULE, [])
 	for index in range(months):
@@ -268,7 +321,7 @@ def move_remaining(name, start):
 	"""The installments not deducted yet (the missed ones first) one a month from the start
 	month."""
 	doc = get_planned_advance(name)
-	start = check_month(start)
+	start = check_month(start, doc)
 	pending = sorted((row for row in doc.get(SCHEDULE) if row.status in PENDING), key=lambda row: getdate(row.payroll_date))
 	if not pending:
 		frappe.throw(_("No installments are left to move."))
@@ -281,22 +334,12 @@ def move_remaining(name, start):
 
 @frappe.whitelist(methods=["POST"])
 def postpone(name, row):
-	"""One installment to the month after the last; one waiting for its salary slip has its
-	Additional Salary cancelled."""
+	"""One installment to the month after the last; its Additional Salary, if one is still
+	submitted, is cancelled."""
 	doc = get_planned_advance(name)
 	installment = next((r for r in doc.get(SCHEDULE) if r.name == row), None)
 	if not installment or installment.status == "Deducted":
 		frappe.throw(_("Choose an installment that was not deducted."))
-
-	if installment.status == "Due" and installment.additional_salary:
-		additional_salary = frappe.get_doc("Additional Salary", installment.additional_salary)
-		if additional_salary.docstatus == 1:
-			frappe.flags.ms_hrms_postponing = additional_salary.name
-			try:
-				additional_salary.flags.ignore_permissions = True
-				additional_salary.cancel()
-			finally:
-				frappe.flags.ms_hrms_postponing = None
 
 	last = max(getdate(r.payroll_date) for r in doc.get(SCHEDULE))
 	moved_from = month_label(installment.payroll_date)
@@ -306,7 +349,10 @@ def postpone(name, row):
 
 
 def reschedule(row, month, note=None):
+	"""An installment to another month; what was sent to payroll for it is taken back, so a
+	missed installment is not deducted twice when its salary slip is made again."""
 	month = getdate(month)
+	take_back(row)
 	# A missed installment's note already says why it moved.
 	if not note and row.status == "Scheduled" and getdate(row.payroll_date) != month:
 		note = _("Moved from {0}").format(month_label(row.payroll_date))
@@ -318,6 +364,66 @@ def reschedule(row, month, note=None):
 	row.salary_slip = None
 
 
+def take_back(row):
+	"""Cancel the installment's Additional Salary if still submitted (not in a submitted
+	salary slip: such installments are Deducted and never moved)."""
+	if not row.additional_salary or frappe.db.get_value("Additional Salary", row.additional_salary, "docstatus") != 1:
+		return
+	additional_salary = frappe.get_doc("Additional Salary", row.additional_salary)
+	frappe.flags.ms_hrms_postponing = additional_salary.name
+	try:
+		additional_salary.flags.ignore_permissions = True
+		additional_salary.cancel()
+	finally:
+		frappe.flags.ms_hrms_postponing = None
+
+
+def rebalance(name):
+	"""After money came back other than from salary (a return entry, a payment back, an
+	expense claim) or such an entry was cancelled: the installments not deducted yet are
+	fitted to what is left of the advance: cut from the last installments, or the difference
+	added as a new installment after the last."""
+	doc = frappe.get_doc("Employee Advance", name)
+	if doc.docstatus != 1 or not flt(doc.paid_amount) or not doc.get(SCHEDULE):
+		return
+	hold_unpaid(name)
+	doc.reload()
+
+	precision = doc.precision("advance_amount")
+	sent = sum(flt(row.amount) for row in doc.get(SCHEDULE) if row.status in SENT)
+	pending = sorted((row for row in doc.get(SCHEDULE) if row.status in PENDING), key=lambda row: getdate(row.payroll_date))
+	left = flt(owed(doc) - sent, precision)
+	difference = flt(left - sum(flt(row.amount) for row in pending), precision)
+	if abs(difference) < 10**-precision:
+		return
+
+	if difference < 0:
+		cut = -difference
+		for row in reversed(pending):
+			if cut <= 0:
+				break
+			part = min(cut, flt(row.amount))
+			row.amount = flt(flt(row.amount) - part, precision)
+			cut = flt(cut - part, precision)
+			if row.amount <= 0:
+				take_back(row)
+				doc.remove(row)
+	else:
+		# An installment of its own, so no salary loses more in one month.
+		last = max(getdate(row.payroll_date) for row in doc.get(SCHEDULE))
+		month = max(add_months(get_first_day(last), 1), payroll_month(doc.employee, doc.company))
+		doc.append(SCHEDULE, {"payroll_date": month, "amount": difference, "status": "Scheduled"})
+
+	doc.flags.ms_hrms_repayment = doc.flags.ms_hrms_rebalancing = True
+	doc.save(ignore_permissions=True)
+	if difference < 0:
+		comment = _("{0} of the advance came back other than from salary: the installments left were cut by it.")
+	else:
+		comment = _("{0} of the advance is to be repaid again: added as an installment after the last.")
+	doc.add_comment("Info", comment.format(fmt_money(abs(difference), currency=doc.currency)))
+	tell_employee(doc, "moved")
+
+
 # Employee Advance events
 
 
@@ -326,6 +432,8 @@ def onload(doc, method=None):
 
 	doc.set_onload("ms_hrms_can_plan_repayment", sees_all(frappe.session.user))
 	doc.set_onload("ms_hrms_can_approve", can_approve(doc))
+	if doc.docstatus == 1:
+		doc.set_onload("ms_hrms_payroll_month", str(payroll_month(doc.employee, doc.company)))
 
 
 def validate_schedule(doc, method=None):
@@ -370,6 +478,8 @@ def validate_schedule(doc, method=None):
 						month_label(old[row.name].payroll_date)
 					)
 				)
+		for row in removed:
+			take_back(row)
 	for row in changed:
 		if not row.payroll_date:
 			frappe.throw(_("Row {0}: set the month of the installment.").format(row.idx))
@@ -379,7 +489,7 @@ def validate_schedule(doc, method=None):
 			row.status = "Scheduled"
 			row.additional_salary = row.salary_slip = None
 		if by_hand and (not was or getdate(row.payroll_date) != getdate(was.payroll_date)):
-			check_month(row.payroll_date)
+			check_month(row.payroll_date, doc)
 			if was:
 				note = _("Moved from {0}").format(month_label(was.payroll_date)) if was.status == "Scheduled" else None
 				row.status = was.status
@@ -390,7 +500,8 @@ def validate_schedule(doc, method=None):
 	if rows:
 		precision = doc.precision("advance_amount")
 		total = flt(sum(flt(row.amount) for row in rows), precision)
-		if abs(total - owed(doc)) >= 10 ** -precision:
+		# Rebalancing after money came back: what was deducted already may be more than is owed.
+		if not doc.flags.ms_hrms_rebalancing and abs(total - owed(doc)) >= 10 ** -precision:
 			frappe.throw(
 				_("The installments add up to {0}, but the advance to repay is {1}.").format(
 					fmt_money(total, currency=doc.currency), fmt_money(owed(doc), currency=doc.currency)
@@ -413,7 +524,7 @@ def on_schedule_update(doc, method=None):
 		row.status == "Scheduled" for row in doc.get(SCHEDULE)
 	):
 		send_due(doc.name)
-	doc.flags.ms_hrms_repayment = doc.flags.ms_hrms_new_plan = False
+	doc.flags.ms_hrms_repayment = doc.flags.ms_hrms_new_plan = doc.flags.ms_hrms_rebalancing = False
 
 
 # Sending installments to payroll (daily, and when a plan changes)
@@ -475,19 +586,21 @@ def send_due(advance=None):
 			frappe.db.rollback(save_point="ms_hrms_advance_installment")
 			frappe.clear_messages()
 			frappe.log_error(title=f"Advance installment not sent to payroll: {doc.name}", reference_doctype="Employee Advance", reference_name=doc.name)
-			frappe.db.set_value(
-				CHILD, row.name, "note", _("Not sent to payroll: {0}").format(frappe.utils.strip_html(str(error))), update_modified=False
-			)
+			note = _("Not sent to payroll: {0}").format(frappe.utils.strip_html(str(error)))
+			old = frappe.db.get_value(CHILD, row.name, "note") or ""
+			if note not in old:  # sent again every day: the same reason once
+				frappe.db.set_value(CHILD, row.name, "note", "\n".join(filter(None, [old, note])), update_modified=False)
 			continue
 		frappe.db.set_value(CHILD, row.name, {"status": "Due", "additional_salary": additional_salary.name}, update_modified=False)
 	update_totals(touched)
 
 
 def unsent_paid(doc):
-	"""What was paid of the advance (and not claimed) that no installment was sent for."""
+	"""What was paid of the advance (and not claimed nor returned) that no installment was
+	sent for."""
 	precision = doc.precision("advance_amount")
 	sent = sum(flt(row.amount) for row in doc.get(SCHEDULE) if row.status in SENT)
-	return flt(flt(doc.paid_amount) - flt(doc.claimed_amount) - sent, precision)
+	return flt((owed(doc) if flt(doc.paid_amount) else 0) - sent, precision)
 
 
 def hold_unpaid(name):
@@ -502,17 +615,11 @@ def hold_unpaid(name):
 	for row in due:
 		if over <= 0:
 			break
-		if row.additional_salary and frappe.db.get_value("Additional Salary", row.additional_salary, "docstatus") == 1:
-			additional_salary = frappe.get_doc("Additional Salary", row.additional_salary)
-			frappe.flags.ms_hrms_postponing = additional_salary.name
-			try:
-				additional_salary.flags.ignore_permissions = True
-				additional_salary.cancel()
-			except Exception:
-				frappe.log_error(title=f"Advance installment not taken back from payroll: {doc.name}", reference_doctype="Employee Advance", reference_name=doc.name)
-				continue
-			finally:
-				frappe.flags.ms_hrms_postponing = None
+		try:
+			take_back(row)
+		except Exception:
+			frappe.log_error(title=f"Advance installment not taken back from payroll: {doc.name}", reference_doctype="Employee Advance", reference_name=doc.name)
+			continue
 		old = frappe.db.get_value(CHILD, row.name, "note")
 		frappe.db.set_value(
 			CHILD,
@@ -520,7 +627,7 @@ def hold_unpaid(name):
 			{
 				"status": "Scheduled",
 				"additional_salary": None,
-				"note": "\n".join(filter(None, [old, _("Taken back from payroll: the advance payment was cancelled.")])),
+				"note": "\n".join(filter(None, [old, _("Taken back from payroll: less of the advance is left to repay.")])),
 			},
 			update_modified=False,
 		)
@@ -537,14 +644,33 @@ def advances_paid_by(doc):
 
 
 def on_payment_submit(doc, method=None):
-	"""An advance paid: its installments of this month and before go to payroll now."""
+	"""An advance paid: its installments of this month and before go to payroll now. Money
+	returned by the entry cuts the installments left."""
 	for name in advances_paid_by(doc):
+		rebalance(name)
 		send_due(name)
 
 
 def on_payment_cancel(doc, method=None):
 	for name in advances_paid_by(doc):
 		hold_unpaid(name)
+		rebalance(name)
+
+
+def advances_claimed_by(doc):
+	return {row.employee_advance for row in doc.get("advances") or [] if row.employee_advance and flt(row.allocated_amount)}
+
+
+def on_expense_claim_submit(doc, method=None):
+	"""Part of the advance settled by an expense claim is no longer repaid from salary."""
+	for name in advances_claimed_by(doc):
+		rebalance(name)
+		send_due(name)
+
+
+def on_expense_claim_cancel(doc, method=None):
+	for name in advances_claimed_by(doc):
+		rebalance(name)
 
 
 def salary_slip_submitted(employee, day):

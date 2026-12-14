@@ -9094,3 +9094,23 @@ msgstr "أذون في انتظار الموافقة"
 #: ms_hrms/custom_hrms/permissions.py
 msgid "Late Return"
 msgstr "رجوع متأخر"
+
+#: ms_hrms/advance_repayment.py
+msgid "Choose {0} or a later month: the salary period of the months before it has ended."
+msgstr "اختر {0} أو شهر بعده: فترة مرتب الشهور اللي قبله انتهت."
+
+#: ms_hrms/advance_repayment.py
+msgid "Nothing is left of this advance to repay from salary."
+msgstr "مفيش حاجة متبقية من السلفة دي تتسدد من المرتب."
+
+#: ms_hrms/advance_repayment.py
+msgid "Taken back from payroll: less of the advance is left to repay."
+msgstr "اتسحب من المرتب: المتبقي من السلفة بقى أقل."
+
+#: ms_hrms/advance_repayment.py
+msgid "{0} of the advance came back other than from salary: the installments left were cut by it."
+msgstr "رجع {0} من السلفة من غير المرتب: الأقساط المتبقية اتخصم منها المبلغ ده."
+
+#: ms_hrms/advance_repayment.py
+msgid "{0} of the advance is to be repaid again: added as an installment after the last."
+msgstr "{0} من السلفة لازم يتسدد تاني: اتضاف قسط بعد آخر قسط."

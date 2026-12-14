@@ -253,7 +253,11 @@ doc_events = {
 	},
 	"Expense Claim": {
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
-		"on_cancel": "ms_hrms.app_notifications.on_request_cancel",
+		"on_submit": "ms_hrms.advance_repayment.on_expense_claim_submit",
+		"on_cancel": [
+			"ms_hrms.app_notifications.on_request_cancel",
+			"ms_hrms.advance_repayment.on_expense_claim_cancel",
+		],
 	},
 	"Shift Request": {
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
