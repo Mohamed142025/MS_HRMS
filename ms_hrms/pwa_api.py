@@ -653,14 +653,17 @@ def _team(me):
 
 
 def _shifts(employee, from_date, to_date):
-	"""The shift type on each date: an active assignment, else the employee's default shift."""
-	assignments = frappe.get_all(
+	"""The shift type on each date: the assignment that covered it (shift_history: also one
+	HRMS set Inactive when it ended), else the employee's default shift."""
+	from ms_hrms.shift_history import FIELDS, ordered
+
+	assignments = ordered(frappe.get_all(
 		"Shift Assignment",
-		filters={"employee": employee, "docstatus": 1, "status": "Active", "start_date": ("<=", to_date)},
+		filters={"employee": employee, "docstatus": 1, "start_date": ("<=", to_date)},
 		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", from_date]],
-		fields=["shift_type", "start_date", "end_date"],
+		fields=["shift_type", "start_date"] + FIELDS,
 		order_by="start_date desc",
-	)
+	))
 	default = frappe.get_cached_value("Employee", employee, "default_shift")
 	result = {}
 	for day in _dates(getdate(from_date), getdate(to_date)):

@@ -266,16 +266,19 @@ def get_day(day=None, now=None, company=None, department=None, shift_type=None, 
 
 
 def _shifts_of(employees, day):
-	"""Each employee's shift from the Shift Assignment active on the day (the earliest
-	starting one, when several are)."""
+	"""Each employee's shift from the Shift Assignment that covered the day (shift_history:
+	also one HRMS set Inactive when it ended, so a past day keeps its shift; when several,
+	an Active one, then the newest)."""
+	from ms_hrms.shift_history import FIELDS, ordered
+
 	shifts = {}
-	for row in frappe.get_all(
+	for row in ordered(frappe.get_all(
 		"Shift Assignment",
-		filters={"employee": ("in", employees), "docstatus": 1, "status": "Active", "start_date": ("<=", day)},
+		filters={"employee": ("in", employees), "docstatus": 1, "start_date": ("<=", day)},
 		or_filters=[["end_date", "is", "not set"], ["end_date", ">=", day]],
-		fields=["employee", "shift_type"],
+		fields=["employee", "shift_type"] + FIELDS,
 		order_by="start_date desc",
-	):
+	)):
 		shifts.setdefault(row.employee, row.shift_type)
 	return shifts
 

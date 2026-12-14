@@ -5,12 +5,14 @@ For each working day of the month (from joining, or the employee's first attenda
 check-in if later, to leaving, up to yesterday, without the
 holidays and weekly offs of the shift's holiday list, else the employee's):
 - official: the shift's length (start to end; 9 to 5 is 8 hours). The day's shift is the
-  Shift Assignment active that day, else the employee's Default Shift; without either,
-  HR Settings' Standard Working Hours, else 8 hours;
+  Shift Assignment that covered that day (shift_history: also one HRMS set Inactive when it
+  ended), else the employee's Default Shift; without either, HR Settings' Standard Working
+  Hours, else 8 hours;
 - leave: an approved Leave Application covering the day (a half day, half the hours), or
   On Leave / Half Day attendance; by leave type;
 - absent: Absent attendance, or no attendance, check-in or leave at all ("no record");
-- late: minutes from the shift's start plus its grace period to the first check-in; early
+- late: minutes from the shift's start plus its grace period to the first check-in that is
+  not an OUT (a day whose only punch is an OUT has no lateness: it is no arrival); early
   exit likewise from the last check-out to the shift's end less its grace period. After an
   approved permission, from its bounds with no grace (permissions): the first check-in
   after a Late Arrival, the last check-out before an Early Leave, and leaving before and
@@ -40,6 +42,7 @@ from hrms.utils.holiday_list import get_holiday_list_for_employee
 
 from ms_hrms import permissions as perms
 from ms_hrms.permissions import analyze, place, real_checkins
+from ms_hrms.shift_history import COUNTS_SQL, ordered
 
 DEFAULT_DAILY_HOURS = 8
 PRESENT = ("Present", "Work From Home", "Half Day")
@@ -89,13 +92,16 @@ class _Context:
 		# Check-ins made ahead (a permission approved for later) count once their time comes.
 		params = {"names": names, "from": start, "to": end, "to_next": add_days(end, 1), "now": now_datetime()}
 		self.assignments = defaultdict(list)
+		# Also those HRMS set Inactive once they ended: past days keep their shift.
 		for row in frappe.db.sql(
-			"""select employee, shift_type, start_date, end_date from `tabShift Assignment`
-			where docstatus = 1 and status = 'Active' and employee in %(names)s
+			f"""select employee, shift_type, start_date, end_date, status, modified, creation from `tabShift Assignment`
+			where docstatus = 1 and {COUNTS_SQL} and employee in %(names)s
 			and start_date <= %(to)s and (end_date is null or end_date >= %(from)s)""",
 			params, as_dict=True,
 		):
 			self.assignments[row.employee].append(row)
+		for employee, rows in self.assignments.items():
+			self.assignments[employee] = ordered(rows)
 		self.attendance = {}
 		for row in frappe.db.sql(
 			"""select employee, attendance_date, status, working_hours, in_time, out_time, late_entry, early_exit,
@@ -104,7 +110,6 @@ class _Context:
 			params, as_dict=True,
 		):
 			self.attendance[(row.employee, getdate(row.attendance_date))] = row
-		self.checkins = defaultdict(list)
 		self.logs = defaultdict(list)
 		# Real check-ins only (not those permissions made), and none before its time.
 		for row in frappe.db.sql(
@@ -114,7 +119,6 @@ class _Context:
 			order by time""",
 			params, as_dict=True,
 		):
-			self.checkins[row.employee].append(get_datetime(row.time))
 			self.logs[row.employee].append(frappe._dict(time=get_datetime(row.time), log_type=row.log_type))
 		self.leaves = {}
 		for row in frappe.db.sql(
@@ -252,13 +256,16 @@ def _balance(employee, start, end, ctx):
 				continue
 
 		# The day's check-ins: from 3 hours before the shift's start to 5 after its end, else the date.
-		punches = []
-		for moment in ctx.checkins.get(employee.name, []):
-			if window and window[0] - timedelta(hours=3) <= moment <= window[1] + timedelta(hours=5):
+		# Arrivals: the punches that are not an OUT (an imported punch may have no type). A lone
+		# OUT is not an arrival: used as one, it made the day hours late.
+		punches, arrivals = [], []
+		for log in ctx.logs.get(employee.name, []):
+			moment = log.time
+			if (window and window[0] - timedelta(hours=3) <= moment <= window[1] + timedelta(hours=5)) or (not window and moment.date() == day):
 				punches.append(moment)
-			elif not window and moment.date() == day:
-				punches.append(moment)
-		first = get_datetime(attendance.in_time) if attendance and attendance.in_time else (punches[0] if punches else None)
+				if log.log_type != "OUT":
+					arrivals.append(moment)
+		first = get_datetime(attendance.in_time) if attendance and attendance.in_time else (arrivals[0] if arrivals else None)
 		last = get_datetime(attendance.out_time) if attendance and attendance.out_time else (punches[-1] if len(punches) > 1 else None)
 
 		present = (attendance and attendance.status in PRESENT) or bool(punches)
@@ -280,7 +287,7 @@ def _balance(employee, start, end, ctx):
 			# After a permission, from its bounds with no grace (permissions), and from the
 			# real check-ins: attendance marked before may have a permission's for its times.
 			if punches:
-				first, last = punches[0], (punches[-1] if len(punches) > 1 else None)
+				first, last = (arrivals[0] if arrivals else None), (punches[-1] if len(punches) > 1 else None)
 			placed = [
 				frappe._dict(p, start=place(p.from_time, window[0]), end=place(p.to_time, window[0])) for p in permissions
 			]
