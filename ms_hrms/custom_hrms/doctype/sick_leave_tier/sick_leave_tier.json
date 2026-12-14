@@ -1,0 +1,54 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "from_day",
+  "to_day",
+  "compensation_percent"
+ ],
+ "fields": [
+  {
+   "columns": 3,
+   "fieldname": "from_day",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "From Day",
+   "non_negative": 1,
+   "reqd": 1,
+   "description": "The sick leave days taken in the calendar year, counted from 1."
+  },
+  {
+   "columns": 3,
+   "fieldname": "to_day",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "To Day",
+   "non_negative": 1,
+   "reqd": 1
+  },
+  {
+   "columns": 4,
+   "fieldname": "compensation_percent",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "Compensation (%)",
+   "reqd": 1,
+   "description": "The part of a day's pay the employee is paid for each of these days."
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-15 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Custom Hrms",
+ "name": "Sick Leave Tier",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "description": "The compensation for sick leave days, by how many were taken in the calendar year."
+}

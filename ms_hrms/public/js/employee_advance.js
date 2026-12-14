@@ -88,9 +88,10 @@ function show_missed(frm) {
 }
 
 function move_remaining(frm) {
-	// After the last installment sent to payroll, and not before this month.
+	// After the last installment sent to payroll, and not before the month of the salary period
+	// open now (from the 26th, periods 26th-25th belong to next month).
 	const sent = (frm.doc[SCHEDULE] || []).filter((row) => ["Due", "Deducted"].includes(row.status));
-	let start = this_month();
+	let start = frm.doc.__onload?.ms_hrms_payroll_month || this_month();
 	sent.forEach((row) => {
 		const next = moment(row.payroll_date).add(1, "month").startOf("month").format("YYYY-MM-DD");
 		if (next > start) start = next;
