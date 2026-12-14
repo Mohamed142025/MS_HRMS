@@ -12,6 +12,8 @@
         "department",
         "employee",
         "reset_period",
+        "calculation_method",
+        "latest_arrival_hours",
         "entry_grace_period",
         "exit_grace_period",
         "tiers_from_shift_start",
@@ -67,6 +69,22 @@
             "reqd": 1
         },
         {
+            "default": "Late Entry and Early Exit",
+            "fieldname": "calculation_method",
+            "fieldtype": "Select",
+            "label": "Calculation Method",
+            "options": "Late Entry and Early Exit\nDaily Shortfall",
+            "reqd": 1,
+            "description": "Late Entry and Early Exit: each counted on its own, from the shift's start and end. Daily Shortfall: the shift's hours less those from the check-in to the check-out and approved permissions, with the entry grace period; arriving late and staying on makes up for it."
+        },
+        {
+            "fieldname": "latest_arrival_hours",
+            "fieldtype": "Float",
+            "label": "Latest Arrival (Hours After Shift Start)",
+            "depends_on": "eval:doc.calculation_method=='Daily Shortfall'",
+            "description": "Arriving later than this makes up for nothing: the day counts late entry and early exit from the shift's start and end, with the entry and exit grace periods. Empty or 0: no limit."
+        },
+        {
             "default": "0",
             "fieldname": "entry_grace_period",
             "fieldtype": "Int",
@@ -83,7 +101,7 @@
             "fieldname": "tiers_from_shift_start",
             "fieldtype": "Check",
             "label": "Tiers From Shift Start",
-            "description": "Maximum Minutes and Minutes × Multiplier count from the shift start; the grace period only decides whether a late entry or early exit counts at all."
+            "description": "Maximum Minutes and Minutes × Multiplier count from the shift start (with Daily Shortfall: the whole shortfall); the grace period only decides whether a late entry, early exit or shortfall counts at all."
         },
         {
             "default": "0",
@@ -163,5 +181,5 @@
     ],
     "sort_field": "modified",
     "sort_order": "DESC",
-    "modified": "2026-10-04 15:00:00.000000"
+    "modified": "2026-12-14 12:00:00.000000"
 }

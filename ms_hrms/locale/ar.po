@@ -9094,3 +9094,51 @@ msgstr "أذون في انتظار الموافقة"
 #: ms_hrms/custom_hrms/permissions.py
 msgid "Late Return"
 msgstr "رجوع متأخر"
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Calculation Method"
+msgstr "طريقة الحساب"
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Late Entry and Early Exit"
+msgstr "التأخير والانصراف المبكر"
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Daily Shortfall"
+msgstr "عجز اليوم"
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Latest Arrival (Hours After Shift Start)"
+msgstr "آخر وقت للدخول (ساعات بعد بداية الوردية)"
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Late Entry and Early Exit: each counted on its own, from the shift's start and end. Daily Shortfall: the shift's hours less those from the check-in to the check-out and approved permissions, with the entry grace period; arriving late and staying on makes up for it."
+msgstr "التأخير والانصراف المبكر: كل واحد يُحسب لوحده من بداية الوردية ونهايتها. عجز اليوم: ساعات الوردية ناقص الساعات من الدخول للخروج ووقت الأذون المعتمدة، بفترة سماح الدخول؛ واللي يتأخر ويعوّض مايتخصمش منه."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Arriving later than this makes up for nothing: the day counts late entry and early exit from the shift's start and end, with the entry and exit grace periods. Empty or 0: no limit."
+msgstr "اللي يدخل بعد الوقت ده مايقدرش يعوّض: اليوم يُحسب تأخير وانصراف مبكر من بداية الوردية ونهايتها، بفترتي سماح الدخول والانصراف. فاضي أو 0: من غير حد."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Maximum Minutes and Minutes × Multiplier count from the shift start (with Daily Shortfall: the whole shortfall); the grace period only decides whether a late entry, early exit or shortfall counts at all."
+msgstr "«أقصى دقائق» و«الدقائق × المعامل» تُحسب من بداية الوردية (ومع عجز اليوم: على العجز كله)؛ وفترة السماح تحدد فقط ما إذا كان التأخير أو الانصراف المبكر أو العجز يُحتسب أم لا."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Latest Arrival cannot be negative."
+msgstr "آخر وقت للدخول لا يمكن أن يكون بالسالب."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Arrived later than the policy's Latest Arrival ({0} hours after the shift's start): late entry and early exit are counted, not the shortfall."
+msgstr "دخل بعد آخر وقت للدخول في السياسة ({0} ساعة بعد بداية الوردية): اتحسب تأخير وانصراف مبكر، مش عجز اليوم."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "No check-in or check-out: the day's shortfall is not known. Counted as the whole shift ({0}) for HR to review."
+msgstr "مفيش بصمة دخول أو خروج: عجز اليوم مش معروف. اتحسب الوردية كلها ({0}) لحد ما الموارد البشرية تراجعه."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Required {0}, worked {1} (check-in to check-out)."
+msgstr "المطلوب {0}، واشتغل {1} (من الدخول للخروج)."
+
+#: ms_hrms/custom_hrms/services/attendance_penalty.py
+msgid "Approved permissions {0}: {1}."
+msgstr "أذون معتمدة {0}: {1}."

@@ -9,6 +9,7 @@ from frappe.model.document import Document
 from frappe.utils import cint, escape_html, flt, formatdate, get_datetime, getdate, today
 
 from ms_hrms.custom_hrms.services.attendance_penalty import (
+	ENTRY_TYPES,
 	PENALIZED_STATUSES,
 	calculate_for_employee,
 	day_penalties,
@@ -82,9 +83,10 @@ class AttendancePenaltyProcessing(Document):
 			frappe.throw(_("Employee is required."))
 
 	def calculate_totals(self):
-		# Coming back late from a permission goes with the entry: its tiers are the entry's.
+		# Coming back late from a permission and a day's shortfall go with the entry: their
+		# tiers are the entry's.
 		self.total_entry_deduction = sum(
-			flt(row.deduction_amount) for row in self.details if row.penalty_type in ("Late Entry", "Late Return")
+			flt(row.deduction_amount) for row in self.details if row.penalty_type in ENTRY_TYPES
 		)
 		self.total_exit_deduction = sum(flt(row.deduction_amount) for row in self.details if row.penalty_type == "Early Exit")
 		self.grand_total = flt(self.total_entry_deduction) + flt(self.total_exit_deduction)
@@ -264,8 +266,12 @@ class AttendancePenaltyProcessing(Document):
 		changed = [row for row in self.details if not is_current(row, attendance.get(row.attendance))]
 		# The day's penalties as they would be now: a permission approved or cancelled since,
 		# or a check-in it was counted from changed, gives others. HR may remove a row.
+		policies = {row.attendance: row.policy for row in self.details}
 		expected = {
-			name: Counter((kind, cint(minutes)) for kind, minutes, _grace, _finding in day_penalties(row, row.shift_window))
+			name: Counter(
+				(kind, cint(minutes))
+				for kind, minutes, _grace, _finding in day_penalties(row, row.shift_window, self.policy_of(policies.get(name)))
+			)
 			for name, row in attendance.items()
 			if row.shift_window[1]
 		}
@@ -274,6 +280,10 @@ class AttendancePenaltyProcessing(Document):
 			if saved - expected.get(name, Counter()):
 				changed += [row for row in self.details if row.attendance == name]
 		self.throw_changed(changed)
+
+	@staticmethod
+	def policy_of(name):
+		return frappe.get_cached_doc("Attendance Penalty Policy", name) if name else None
 
 	def throw_changed(self, rows):
 		if rows:

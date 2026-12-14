@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.utils import flt
 from frappe.model.document import Document
 
 
@@ -23,6 +24,8 @@ class AttendancePenaltyPolicy(Document):
 	def validate_values(self):
 		if self.entry_grace_period < 0 or self.exit_grace_period < 0 or self.allowed_grace_occurrences < 0:
 			frappe.throw(_("Grace periods and allowed grace occurrences cannot be negative."))
+		if flt(self.get("latest_arrival_hours")) < 0:
+			frappe.throw(_("Latest Arrival cannot be negative."))
 		if self.salary_divisor <= 0 or self.working_hours_per_day <= 0:
 			frappe.throw(_("Salary divisor and working hours must be greater than zero."))
 		if self.deduction_based_on == "Salary Component" and not self.salary_component:
