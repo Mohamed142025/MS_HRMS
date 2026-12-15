@@ -1,0 +1,43 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 14:00:00.000000",
+ "description": "The part of the incentive paid from an achievement of the target.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "from_percent",
+  "payout_percent"
+ ],
+ "fields": [
+  {
+   "columns": 5,
+   "fieldname": "from_percent",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "From Achievement (%)",
+   "non_negative": 1,
+   "description": "The tier applies from this achievement of the target up to the next tier."
+  },
+  {
+   "columns": 5,
+   "fieldname": "payout_percent",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "Incentive Paid (%)",
+   "non_negative": 1,
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-15 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Custom Hrms",
+ "name": "Sales Incentive Tier",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

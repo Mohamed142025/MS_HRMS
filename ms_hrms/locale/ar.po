@@ -9214,3 +9214,191 @@ msgstr "{0} تؤخذ أيامًا كاملة، وليس أنصاف أيام."
 #: ms_hrms/sick_leave.py
 msgid "{0}: {1} days taken this year before the period, {2} by its end, of {3}."
 msgstr "{0}: {1} يوم مأخوذة هذه السنة قبل الفترة، و{2} بنهايتها، من {3}."
+
+#: ms_hrms/sales_incentive.py
+msgid "A sales incentive is an earning."
+msgstr "حافز المبيعات يكون من الاستحقاقات."
+
+#: ms_hrms/sales_incentive.py
+msgid "A sales person's incentive for a month, paid in full on achieving the month's target."
+msgstr "حافز مسئول المبيعات عن شهر، يُصرف كاملًا عند تحقيق تارجت الشهر."
+
+#: ms_hrms/sales_incentive.py
+msgid "Achieved Sales"
+msgstr "المبيعات المحققة"
+
+#: ms_hrms/sales_incentive.py
+msgid "Achievement Percentage"
+msgstr "نسبة التحقيق"
+
+#: ms_hrms/sales_incentive.py
+msgid "Any day of the month."
+msgstr "أي يوم من الشهر."
+
+#: ms_hrms/sales_incentive.py
+msgid "Employee {0} is the employee of the sales persons {1}: only one may be theirs for the sales incentive."
+msgstr "الموظف {0} مربوط بمسئولي المبيعات {1}: لا بد أن يكون مربوطًا بواحد فقط لحساب حافز المبيعات."
+
+#: ms_hrms/sales_incentive.py
+msgid "Fill Incentives from the Target"
+msgstr "احسب الحوافز من التارجت"
+
+#: ms_hrms/sales_incentive.py
+msgid "Fills each month's incentive as this percentage of the month's target."
+msgstr "يملأ حافز كل شهر بهذه النسبة من تارجت الشهر."
+
+#: ms_hrms/sales_incentive.py
+msgid "Fixed: the same incentive every month. Monthly: an incentive for each month."
+msgstr "ثابتة: نفس الحافز كل شهر. شهرية: حافز لكل شهر."
+
+#: ms_hrms/sales_incentive.py
+msgid "From Achievement (%)"
+msgstr "من نسبة تحقيق (%)"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive Based On"
+msgstr "الحافز على أساس"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive Month"
+msgstr "شهر الحافز"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive Paid (%)"
+msgstr "نسبة الحافز المصروفة (%)"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive Paid By"
+msgstr "صرف الحافز حسب"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive Tiers"
+msgstr "شرائح الحافز"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive Value"
+msgstr "قيمة الحافز"
+
+#: ms_hrms/sales_incentive.py
+msgid "Incentive as % of the Target"
+msgstr "الحافز كنسبة من التارجت"
+
+#: ms_hrms/sales_incentive.py
+msgid "Monthly Incentive"
+msgstr "الحافز الشهري"
+
+#: ms_hrms/sales_incentive.py
+msgid "Monthly Incentives"
+msgstr "الحوافز الشهرية"
+
+#: ms_hrms/sales_incentive.py
+msgid "Monthly incentives filled: save to keep them."
+msgstr "تم ملء الحوافز الشهرية: احفظ للإبقاء عليها."
+
+#: ms_hrms/sales_incentive.py
+msgid "Own Sales"
+msgstr "مبيعاته فقط"
+
+#: ms_hrms/sales_incentive.py
+msgid "Own and Team Sales"
+msgstr "مبيعاته ومبيعات الفريق"
+
+#: ms_hrms/sales_incentive.py
+msgid "Team Sales Only"
+msgstr "مبيعات الفريق فقط"
+
+#: ms_hrms/sales_incentive.py
+msgid "Paid in full on achieving the month's target; the Salary Component says what part of it a lower achievement is paid."
+msgstr "يُصرف كاملًا عند تحقيق تارجت الشهر، ومكون الراتب يحدد الجزء المصروف عند تحقيق أقل."
+
+#: ms_hrms/sales_incentive.py
+msgid "Row {0}: another tier starts from {1}%."
+msgstr "صف {0}: توجد شريحة أخرى تبدأ من {1}%."
+
+#: ms_hrms/sales_incentive.py
+msgid "Row {0}: the incentive paid is between 0% and 100%."
+msgstr "صف {0}: نسبة الحافز المصروفة بين 0% و100%."
+
+#: ms_hrms/sales_incentive.py
+msgid "Row {0}: {1} is in the monthly incentives twice."
+msgstr "صف {0}: {1} مكرر في الحوافز الشهرية."
+
+#: ms_hrms/sales_incentive.py
+msgid "Sales Incentive"
+msgstr "حافز المبيعات"
+
+#: ms_hrms/sales_incentive.py
+msgid "Sales Incentive Month"
+msgstr "شهر حافز المبيعات"
+
+#: ms_hrms/sales_incentive.py
+msgid "Sales Incentive Tier"
+msgstr "شريحة حافز المبيعات"
+
+#: ms_hrms/sales_incentive.py
+msgid "Sales Incentive by Target Achievement"
+msgstr "حافز مبيعات حسب تحقيق التارجت"
+
+#: ms_hrms/sales_incentive.py
+msgid "Sales Target"
+msgstr "تارجت المبيعات"
+
+#: ms_hrms/sales_incentive.py
+msgid "Save the sales person first."
+msgstr "احفظ مسئول المبيعات أولًا."
+
+#: ms_hrms/sales_incentive.py
+msgid "Set the incentive as a percentage of the target."
+msgstr "حدد الحافز كنسبة من التارجت."
+
+#: ms_hrms/sales_incentive.py
+msgid "Set the incentive tiers."
+msgstr "حدد شرائح الحافز."
+
+#: ms_hrms/sales_incentive.py
+msgid "Set the targets of the sales person first, and save."
+msgstr "حدد تارجت مسئول المبيعات أولًا واحفظ."
+
+#: ms_hrms/sales_incentive.py
+msgid "Target Achievement"
+msgstr "نسبة تحقيق التارجت"
+
+#: ms_hrms/sales_incentive.py
+msgid "The incentive of the employee's Sales Person, paid by the achievement of the month's target on the salary slip. The formula is set."
+msgstr "حافز مسئول المبيعات المربوط بالموظف، يُصرف حسب تحقيق تارجت الشهر في قسيمة الراتب. المعادلة تُضبط تلقائيًا."
+
+#: ms_hrms/sales_incentive.py
+msgid "The month whose sales incentive is paid (any day of it): the Payroll Entry's, or the month the period ends in."
+msgstr "الشهر الذي يُصرف حافز مبيعاته (أي يوم فيه): شهر قيد المرتبات، أو الشهر الذي تنتهي فيه الفترة."
+
+#: ms_hrms/sales_incentive.py
+msgid "The month whose sales incentives the salary slips pay (any day of it). By default the month the period ends in."
+msgstr "الشهر الذي تصرف قسائم الراتب حوافز مبيعاته (أي يوم فيه). افتراضيًا الشهر الذي تنتهي فيه الفترة."
+
+#: ms_hrms/sales_incentive.py
+msgid "The month's target when the incentives were filled from it."
+msgstr "تارجت الشهر وقت حساب الحوافز منه."
+
+#: ms_hrms/sales_incentive.py
+msgid "The part of the incentive paid from an achievement of the target."
+msgstr "الجزء المصروف من الحافز بدءًا من نسبة تحقيق للتارجت."
+
+#: ms_hrms/sales_incentive.py
+msgid "The sales incentive of {0} was paid in {1} already. Choose another Incentive Month."
+msgstr "حافز مبيعات {0} اتصرف بالفعل في {1}. اختر شهر حافز آخر."
+
+#: ms_hrms/sales_incentive.py
+msgid "The sales the target of this group sales person is measured by: their own, theirs and all the team's under them, or the team's only."
+msgstr "المبيعات التي يُقاس بها تارجت مسئول المبيعات (المجموعة): مبيعاته، أو مبيعاته ومبيعات كل الفريق تحته، أو مبيعات الفريق فقط."
+
+#: ms_hrms/sales_incentive.py
+msgid "The tier applies from this achievement of the target up to the next tier."
+msgstr "تنطبق الشريحة من نسبة التحقيق هذه حتى الشريحة التالية."
+
+#: ms_hrms/sales_incentive.py
+msgid "Tiers"
+msgstr "شرائح"
+
+#: ms_hrms/sales_incentive.py
+msgid "Tiers: the part set for the tier the achievement is in. Achievement Percentage: the achievement itself, at most 100%."
+msgstr "شرائح: النسبة المحددة للشريحة التي يقع فيها التحقيق. نسبة التحقيق: نسبة التحقيق نفسها بحد أقصى 100%."

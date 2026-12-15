@@ -1,0 +1,53 @@
+{
+ "actions": [],
+ "creation": "2026-12-15 14:00:00.000000",
+ "description": "A sales person's incentive for a month, paid in full on achieving the month's target.",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "month",
+  "target",
+  "incentive"
+ ],
+ "fields": [
+  {
+   "columns": 4,
+   "fieldname": "month",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Month",
+   "reqd": 1,
+   "description": "Any day of the month."
+  },
+  {
+   "columns": 3,
+   "fieldname": "target",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Target",
+   "read_only": 1,
+   "description": "The month's target when the incentives were filled from it."
+  },
+  {
+   "columns": 3,
+   "fieldname": "incentive",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Incentive",
+   "non_negative": 1,
+   "reqd": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-15 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Custom Hrms",
+ "name": "Sales Incentive Month",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

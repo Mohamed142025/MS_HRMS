@@ -40,6 +40,7 @@ after_migrate = [
 	"ms_hrms.checkin_guard.setup",
 	"ms_hrms.hr_dashboard.setup",
 	"ms_hrms.sick_leave.setup",
+	"ms_hrms.sales_incentive.setup",
 ]
 
 # The desk's app switcher opens HR Setup for Frappe HR (hr_app).
@@ -98,6 +99,8 @@ doctype_js = {
     "Employee Advance": "public/js/employee_advance.js",
     # Resetting the phone an employee checks in from (checkin_guard).
     "Employee": "public/js/employee.js",
+    # Monthly incentives filled from the target (sales_incentive).
+    "Sales Person": "public/js/sales_person.js",
 }
 doctype_list_js = {"Employee Checkin": "public/js/employee_checkin_list.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
@@ -258,6 +261,10 @@ doc_events = {
 	},
 	# A sick leave's compensation tiers (sick_leave).
 	"Leave Type": {"validate": "ms_hrms.sick_leave.validate_leave_type"},
+	# Sales incentives by the target's achievement (sales_incentive).
+	"Sales Person": {"validate": "ms_hrms.sales_incentive.validate_sales_person"},
+	"Salary Component": {"validate": "ms_hrms.sales_incentive.validate_component"},
+	"Payroll Entry": {"validate": "ms_hrms.sales_incentive.set_payroll_entry_month"},
 	"Expense Claim": {
 		"before_validate": "ms_hrms.request_approvers.set_request_approver",
 		"on_submit": "ms_hrms.advance_repayment.on_expense_claim_submit",
@@ -285,8 +292,14 @@ doc_events = {
 		"on_cancel": "ms_hrms.advance_repayment.on_payment_cancel",
 	},
 	"Salary Slip": {
-		# Sick leave deduction days, by the leave type's compensation tiers (sick_leave).
-		"before_validate": "ms_hrms.sick_leave.set_sick_leave",
+		"before_validate": [
+			# Sick leave deduction days, by the leave type's compensation tiers (sick_leave).
+			"ms_hrms.sick_leave.set_sick_leave",
+			# The month's sales incentive, by the target's achievement (sales_incentive).
+			"ms_hrms.sales_incentive.set_sales_incentive",
+		],
+		# A month's sales incentive is paid once (sales_incentive).
+		"before_submit": "ms_hrms.sales_incentive.check_paid_once",
 		"on_submit": [
 			"ms_hrms.app_notifications.on_salary_slip_submit",
 			"ms_hrms.advance_repayment.on_salary_slip_submit",
