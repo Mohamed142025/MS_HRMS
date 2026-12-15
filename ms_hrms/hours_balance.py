@@ -26,6 +26,8 @@ holidays and weekly offs of the shift's holiday list, else the employee's):
 Check-ins are the real ones: not those permissions made before, nor any before its time.
 - overtime: approved Overtime Requests;
 - grace: the minutes of lateness and early exit the shift's grace periods excuse;
+- late_actual, early_actual: lateness and early exit with no grace (late plus its grace),
+  with the days of each;
 - unexplained: official less worked, leave, absent, late, early exit, grace and permission
   hours.
   Large values point to missing data.
@@ -48,6 +50,7 @@ DEFAULT_DAILY_HOURS = 8
 PRESENT = ("Present", "Work From Home", "Half Day")
 FIELDS = (
 	"official", "worked", "worked_in_shift", "leave", "absent", "late", "early", "grace", "permission", "overtime", "unexplained",
+	"late_actual", "early_actual",
 )
 
 
@@ -79,7 +82,7 @@ def _empty(employee):
 		employee_name=employee.employee_name,
 		department=employee.department,
 		working_days=0, holidays=0, leave_days=0, absent_days=0, unrecorded_days=0, late_days=0,
-		early_days=0, permissions=0, unpunched_days=0, no_shift_days=0, shifts=[], leave_by_type={}, not_recorded=0,
+		early_days=0, late_actual_days=0, early_actual_days=0, permissions=0, unpunched_days=0, no_shift_days=0, shifts=[], leave_by_type={}, not_recorded=0,
 	)
 	return row
 
@@ -283,6 +286,8 @@ def _balance(employee, start, end, ctx):
 		row.permissions += len(permissions)
 
 		late = early = 0.0
+		# The minutes the shift's grace periods excuse today, for the lateness with no grace.
+		late_grace = early_grace = 0.0
 		if window and permissions:
 			# After a permission, from its bounds with no grace (permissions), and from the
 			# real check-ins: attendance marked before may have a permission's for its times.
@@ -304,33 +309,40 @@ def _balance(employee, start, end, ctx):
 					late += finding.minutes
 			if perms.LATE_ARRIVAL not in kinds and first:
 				minutes = max(0.0, (first - window[0]).total_seconds() / 60)
-				row.grace += min(minutes, cint(shift.late_entry_grace_period)) / 60
+				late_grace = min(minutes, cint(shift.late_entry_grace_period))
 				late += max(0.0, minutes - cint(shift.late_entry_grace_period))
 			if perms.EARLY_LEAVE not in kinds and last:
 				minutes = max(0.0, (window[1] - last).total_seconds() / 60)
-				row.grace += min(minutes, cint(shift.early_exit_grace_period)) / 60
+				early_grace = min(minutes, cint(shift.early_exit_grace_period))
 				early += max(0.0, minutes - cint(shift.early_exit_grace_period))
 			gaps = perms.gap_hours(analysis, first, last)
 		else:
 			gaps = 0.0
 			if window and first:
 				minutes = max(0.0, (first - window[0]).total_seconds() / 60)
-				row.grace += min(minutes, cint(shift.late_entry_grace_period)) / 60
+				late_grace = min(minutes, cint(shift.late_entry_grace_period))
 				late = max(0.0, minutes - cint(shift.late_entry_grace_period))
 			elif attendance and attendance.late_entry:
 				row.late_days += 1
 			if window and last:
 				minutes = max(0.0, (window[1] - last).total_seconds() / 60)
-				row.grace += min(minutes, cint(shift.early_exit_grace_period)) / 60
+				early_grace = min(minutes, cint(shift.early_exit_grace_period))
 				early = max(0.0, minutes - cint(shift.early_exit_grace_period))
 			elif attendance and attendance.early_exit:
 				row.early_days += 1
+		row.grace += (late_grace + early_grace) / 60
 		if late:
 			row.late += late / 60
 			row.late_days += 1
 		if early:
 			row.early += early / 60
 			row.early_days += 1
+		if late + late_grace:
+			row.late_actual += (late + late_grace) / 60
+			row.late_actual_days += 1
+		if early + early_grace:
+			row.early_actual += (early + early_grace) / 60
+			row.early_actual_days += 1
 
 		# Worked: from the real check-ins less the time away on a permission, when there is
 		# one (attendance marked before may count a permission's check-ins); else the
@@ -377,7 +389,7 @@ def get_hours(company=None, department=None, month=None):
 	employees = [e for e in _employees(company, department) if _employed(e, start, end)]
 	rows = list(compute(employees, start, end).values())
 	total = {key: round(sum(r[key] for r in rows), 1) for key in FIELDS}
-	for key in ("working_days", "absent_days", "unrecorded_days", "late_days", "early_days", "permissions", "unpunched_days", "no_shift_days"):
+	for key in ("working_days", "absent_days", "unrecorded_days", "late_days", "early_days", "late_actual_days", "early_actual_days", "permissions", "unpunched_days", "no_shift_days"):
 		total[key] = sum(r[key] for r in rows)
 	departments = defaultdict(lambda: defaultdict(float))
 	for r in rows:

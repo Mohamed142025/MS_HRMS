@@ -456,6 +456,47 @@ def calculate_for_employee(employee, from_date, to_date, policy, payroll_period=
 	return rows
 
 
+def policy_minutes(employee, from_date, to_date):
+	"""The employee's lateness and early exit from to to date as their penalty policy counts
+	them, as Attendance Penalty Processing does (calculate_for_employee): none within the
+	grace period while grace is left, else the minutes the tiers go by (from the shift start
+	or after grace: tier_minutes). Coming back late from a permission and a Daily Shortfall
+	count as lateness. None without a policy."""
+	policy = get_applicable_policy(employee, as_of=from_date)
+	if not policy:
+		return None
+	from_date, to_date = getdate(from_date), getdate(to_date)
+	allowed = cint(policy.allowed_grace_occurrences)
+	# With a limit, the grace taken earlier in the reset period counts.
+	read_from = get_period_start(from_date, policy.reset_period) if allowed else from_date
+	result = frappe._dict(policy=policy.name, late=0.0, early=0.0, late_days=set(), early_days=set())
+	used, period = 0, None
+	for attendance in get_attendance_rows(employee, read_from, to_date):
+		day = getdate(attendance.attendance_date)
+		if get_period_start(day, policy.reset_period) != period:
+			period, used = get_period_start(day, policy.reset_period), 0
+		shift = get_shift_window(attendance)
+		if not shift[1] or not shift[2]:
+			continue
+		for penalty_type, minutes, grace, _finding in day_penalties(attendance, shift, policy):
+			limit = cint(policy.entry_grace_period if penalty_type in ENTRY_GRACE else policy.exit_grace_period) if grace is None else grace
+			within = minutes <= limit
+			available = not within or not allowed or used < allowed
+			if within:
+				used += 1
+			if day < from_date or (within and available):
+				continue
+			penalty = calculate_penalty(policy, attendance, penalty_type, minutes, shift[1], shift[2], 1, available, grace)
+			counted = tier_minutes(policy, penalty["actual_minutes"], penalty["counted_minutes"])
+			if not counted:
+				continue
+			kind = "early" if penalty_type == "Early Exit" else "late"
+			result[kind] += counted / 60
+			result[f"{kind}_days"].add(day)
+	result.late_days, result.early_days = len(result.late_days), len(result.early_days)
+	return result
+
+
 def day_penalties(attendance, shift, policy=None):
 	"""The day's lateness and leaving early, in order: (penalty type, minutes, grace or
 	None for the policy's, the permission's finding or a shortfall's note, or None).

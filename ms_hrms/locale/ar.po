@@ -9474,3 +9474,27 @@ msgstr "لا يمكن أن يكون تاريخ النهاية قبل تاريخ 
 #: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
 msgid "The period cannot be longer than a year."
 msgstr "لا يمكن أن تزيد الفترة عن سنة."
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Actual Late"
+msgstr "التأخير الفعلي"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Late per Policy"
+msgstr "التأخير حسب السياسة"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Late Days per Policy"
+msgstr "أيام التأخير حسب السياسة"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Actual Early Exit"
+msgstr "الانصراف المبكر الفعلي"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Early Exit per Policy"
+msgstr "الانصراف المبكر حسب السياسة"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Penalty Policy"
+msgstr "سياسة الجزاءات"

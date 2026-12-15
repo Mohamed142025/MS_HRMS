@@ -1,15 +1,18 @@
 """Each employee's official hours for a period (a month by default), by their shift, and where they went: worked,
-leave, absence, lateness, early exit, grace, permissions and overtime
-(ms_hrms.hours_balance). Seen by those who see the HR Dashboard."""
+leave, absence, lateness, early exit, permissions and overtime (ms_hrms.hours_balance).
+Lateness and early exit both as they were (from the shift's start and end, with no grace)
+and as the employee's Attendance Penalty Policy counts them (policy_minutes). Seen by
+those who see the HR Dashboard."""
 
 import frappe
 from frappe import _
-from frappe.utils import date_diff, getdate
+from frappe.utils import add_days, date_diff, getdate, nowdate
 
 from ms_hrms.hours_balance import compute, month_bounds
 
 
 def execute(filters=None):
+	from ms_hrms.custom_hrms.services.attendance_penalty import policy_minutes
 	from ms_hrms.hr_dashboard import _employed, _employees, check_view
 
 	check_view()
@@ -20,11 +23,16 @@ def execute(filters=None):
 	data = []
 	for employee in employees:
 		row = rows[employee.name]
+		policy = policy_minutes(employee.name, start, min(end, add_days(getdate(nowdate()), -1)))
 		data.append(
 			{
 				**{key: row[key] for key in row if key not in ("leave_by_type", "shifts")},
 				"shift": ", ".join(row.shifts) or _("No shift"),
 				"leave_types": ", ".join(f"{_(k)} {v}" for k, v in row.leave_by_type.items()),
+				"penalty_policy": policy and policy.policy,
+				"late_policy": policy and round(policy.late, 1),
+				"late_policy_days": policy and policy.late_days,
+				"early_policy": policy and round(policy.early, 1),
 			}
 		)
 	return get_columns(), data
@@ -62,10 +70,13 @@ def get_columns():
 		{"label": _("Leave Types"), "fieldname": "leave_types", "fieldtype": "Data", "width": 160},
 		hours("Absent", "absent"),
 		days("Absent Days", "absent_days"),
-		hours("Late", "late"),
-		days("Late Days", "late_days"),
-		hours("Early Exit", "early"),
-		hours("Grace", "grace"),
+		hours("Actual Late", "late_actual", 110),
+		days("Late Days", "late_actual_days"),
+		hours("Late per Policy", "late_policy", 120),
+		days("Late Days per Policy", "late_policy_days"),
+		hours("Actual Early Exit", "early_actual", 120),
+		hours("Early Exit per Policy", "early_policy", 130),
+		{"label": _("Penalty Policy"), "fieldname": "penalty_policy", "fieldtype": "Link", "options": "Attendance Penalty Policy", "width": 160},
 		hours("Permissions", "permission"),
 		hours("Overtime", "overtime"),
 		hours("Unexplained", "unexplained"),
