@@ -9462,3 +9462,15 @@ msgstr "شرائح: النسبة المحددة للشريحة التي يقع �
 #: ms_hrms/advance_repayment.py
 msgid "Salary Components of HR Features"
 msgstr "مكونات الرواتب لخصائص الموارد البشرية"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.js
+msgid "Counted up to yesterday"
+msgstr "يُحسب حتى أمس"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "To Date cannot be before From Date."
+msgstr "لا يمكن أن يكون تاريخ النهاية قبل تاريخ البداية."
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "The period cannot be longer than a year."
+msgstr "لا يمكن أن تزيد الفترة عن سنة."

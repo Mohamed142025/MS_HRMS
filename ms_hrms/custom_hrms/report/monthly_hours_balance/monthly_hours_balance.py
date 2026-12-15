@@ -1,9 +1,10 @@
-"""Each employee's official hours for a month, by their shift, and where they went: worked,
+"""Each employee's official hours for a period (a month by default), by their shift, and where they went: worked,
 leave, absence, lateness, early exit, grace, permissions and overtime
 (ms_hrms.hours_balance). Seen by those who see the HR Dashboard."""
 
 import frappe
 from frappe import _
+from frappe.utils import date_diff, getdate
 
 from ms_hrms.hours_balance import compute, month_bounds
 
@@ -13,7 +14,7 @@ def execute(filters=None):
 
 	check_view()
 	filters = frappe._dict(filters or {})
-	start, end = month_bounds(filters.month)
+	start, end = get_period(filters)
 	employees = [e for e in _employees(filters.company, filters.department) if _employed(e, start, end)]
 	rows = compute(employees, start, end)
 	data = []
@@ -27,6 +28,18 @@ def execute(filters=None):
 			}
 		)
 	return get_columns(), data
+
+
+def get_period(filters):
+	"""From and to date, or the month of the older month filter."""
+	if not (filters.from_date and filters.to_date):
+		return month_bounds(filters.month)
+	start, end = getdate(filters.from_date), getdate(filters.to_date)
+	if end < start:
+		frappe.throw(_("To Date cannot be before From Date."))
+	if date_diff(end, start) > 366:
+		frappe.throw(_("The period cannot be longer than a year."))
+	return start, end
 
 
 def get_columns():
