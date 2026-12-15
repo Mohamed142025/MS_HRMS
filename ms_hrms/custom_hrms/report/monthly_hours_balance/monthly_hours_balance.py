@@ -28,11 +28,11 @@ def execute(filters=None):
 			{
 				**{key: row[key] for key in row if key not in ("leave_by_type", "shifts")},
 				"shift": ", ".join(row.shifts) or _("No shift"),
-				"leave_types": ", ".join(f"{_(k)} {v}" for k, v in row.leave_by_type.items()),
+				"leave_types": ", ".join(f"{_(k)} {hours_minutes(v)}" for k, v in row.leave_by_type.items()),
 				"penalty_policy": policy and policy.policy,
-				"late_policy": policy and round(policy.late, 1),
+				"late_policy": policy and round(policy.late, 4),
 				"late_policy_days": policy and policy.late_days,
-				"early_policy": policy and round(policy.early, 1),
+				"early_policy": policy and round(policy.early, 4),
 			}
 		)
 	return get_columns(), data
@@ -50,9 +50,16 @@ def get_period(filters):
 	return start, end
 
 
+def hours_minutes(hours):
+	"""1.9 hours as 1:54."""
+	minutes = round(abs(hours or 0) * 60)
+	return f"{'-' if (hours or 0) < 0 and minutes else ''}{minutes // 60}:{minutes % 60:02d}"
+
+
 def get_columns():
+	# Hours as numbers, for sorting and the total; shown as hours and minutes (the formatter).
 	def hours(label, fieldname, width=100):
-		return {"label": _(label), "fieldname": fieldname, "fieldtype": "Float", "precision": 1, "width": width}
+		return {"label": _(label), "fieldname": fieldname, "fieldtype": "Float", "precision": 4, "width": width, "hours_minutes": 1}
 
 	def days(label, fieldname):
 		return {"label": _(label), "fieldname": fieldname, "fieldtype": "Int", "width": 90}

@@ -366,8 +366,9 @@ def _balance(employee, start, end, ctx):
 
 	row.unexplained = row.official - (row.worked_in_shift + row.leave + row.absent + row.late + row.early + row.grace + row.permission)
 	for key in FIELDS:
-		row[key] = round(row[key], 1)
-	row.leave_by_type = {k: round(v, 1) for k, v in leave_by_type.items()}
+		# To the second: shown as hours and minutes (the report), so no minute is lost.
+		row[key] = round(row[key], 4)
+	row.leave_by_type = {k: round(v, 4) for k, v in leave_by_type.items()}
 	row.shifts = sorted(shifts)
 	return row
 
