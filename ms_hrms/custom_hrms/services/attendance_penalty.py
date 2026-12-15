@@ -10,9 +10,13 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, getdate, get_datetime, get_first_day, get_last_day, get_time
 
 
-PENALTY_TYPES = {"Late Entry", "Early Exit", "Late Return"}
-# Coming back late from a permission during working hours: the entry rules' tiers.
-ENTRY_TYPES = ("Late Entry", "Late Return")
+SHORTFALL = "Daily Shortfall"
+PENALTY_TYPES = {"Late Entry", "Early Exit", "Late Return", SHORTFALL}
+# Coming back late from a permission during working hours, and a day's shortfall: the
+# entry rules' tiers.
+ENTRY_TYPES = ("Late Entry", "Late Return", SHORTFALL)
+# The entry grace period excuses these; the exit's, an early exit.
+ENTRY_GRACE = ("Late Entry", SHORTFALL)
 # Lateness and leaving early count on submitted attendance of these statuses only.
 PENALIZED_STATUSES = ("Present", "Half Day", "Work From Home")
 
@@ -212,7 +216,7 @@ def read_attendance(conditions, values, for_update=False):
 	"""Locked, the rows are read as they are now, not as when the transaction began, and
 	stay so until it ends."""
 	return frappe.db.sql(
-		f"""select name, employee, attendance_date, status, docstatus, shift, in_time, out_time
+		f"""select name, employee, attendance_date, status, docstatus, shift, in_time, out_time, leave_type
 		from `tabAttendance` where {conditions}
 		order by attendance_date, name {"for update" if for_update else ""}""",
 		values,
@@ -257,6 +261,14 @@ def set_missing_times(row, for_update=False):
 		row.times_from_checkins.append("out_time")
 
 
+def _late_arrival_remark(attendance):
+	if attendance.get("after_latest_arrival"):
+		return _(
+			"Arrived later than the policy's Latest Arrival ({0} hours after the shift's start): late entry and early exit are counted, not the shortfall."
+		).format(f"{flt(attendance.after_latest_arrival):g}")
+	return None
+
+
 def get_times_remark(attendance):
 	"""Where the times come from, when not from the attendance, for HR to check."""
 	times = attendance.get("times_from_checkins") or []
@@ -272,7 +284,7 @@ def get_times_remark(attendance):
 def calculate_penalty(policy, attendance, penalty_type, actual_minutes, shift_start, shift_end, occurrence_number=None, grace_available=True, grace=None):
 	"""grace: the minutes excused, the policy's by default (none after a permission)."""
 	if grace is None:
-		grace = cint(policy.entry_grace_period if penalty_type == "Late Entry" else policy.exit_grace_period)
+		grace = cint(policy.entry_grace_period if penalty_type in ENTRY_GRACE else policy.exit_grace_period)
 	actual_minutes = max(0, cint(actual_minutes))
 	if actual_minutes <= grace and grace_available:
 		return {
@@ -411,7 +423,7 @@ def calculate_for_employee(employee, from_date, to_date, policy, payroll_period=
 	salary_basis, _slip = get_salary_basis(employee, policy, from_date, to_date, policy.salary_component)
 	def add(attendance, penalty_type, actual_minutes, shift, checkin, checkout, grace=None, extra=None):
 		nonlocal occurrence_number, grace_occurrences
-		limit = cint(policy.entry_grace_period if penalty_type == "Late Entry" else policy.exit_grace_period) if grace is None else grace
+		limit = cint(policy.entry_grace_period if penalty_type in ENTRY_GRACE else policy.exit_grace_period) if grace is None else grace
 		within_grace = actual_minutes <= limit
 		grace_available = not within_grace or not allowed_grace_occurrences or grace_occurrences < allowed_grace_occurrences
 		if within_grace:
@@ -439,16 +451,21 @@ def calculate_for_employee(employee, from_date, to_date, policy, payroll_period=
 			continue
 		checkin = get_datetime(attendance.get("in_time")) if attendance.get("in_time") else None
 		checkout = get_datetime(attendance.get("out_time")) if attendance.get("out_time") else None
-		for penalty_type, minutes, grace, finding in day_penalties(attendance, shift):
-			add(attendance, penalty_type, minutes, shift, checkin, checkout, grace, finding and _permission_extra(finding))
+		for penalty_type, minutes, grace, finding in day_penalties(attendance, shift, policy):
+			add(attendance, penalty_type, minutes, shift, checkin, checkout, grace, finding and _extra(finding))
 	return rows
 
 
-def day_penalties(attendance, shift):
+def day_penalties(attendance, shift, policy=None):
 	"""The day's lateness and leaving early, in order: (penalty type, minutes, grace or
-	None for the policy's, the permission's finding or None). Without a permission from
-	the shift's bounds with the policy's grace; after one, from its bounds with none
-	(permissions)."""
+	None for the policy's, the permission's finding or a shortfall's note, or None).
+	Without a permission from the shift's bounds with the policy's grace; after one, from
+	its bounds with none (permissions). With a Daily Shortfall policy, the day's shortfall
+	instead (daily_shortfall)."""
+	if policy and policy.get("calculation_method") == SHORTFALL:
+		shortfall = daily_shortfall(attendance, shift, policy)
+		if shortfall is not None:
+			return shortfall
 	_shift_type, shift_start, shift_end = shift
 	checkin = get_datetime(attendance.get("in_time")) if attendance.get("in_time") else None
 	checkout = get_datetime(attendance.get("out_time")) if attendance.get("out_time") else None
@@ -473,6 +490,101 @@ def day_penalties(attendance, shift):
 	elif checkout and checkout < shift_end:
 		result.append(("Early Exit", (shift_end - checkout).total_seconds() / 60, None, None))
 	return result
+
+
+def daily_shortfall(attendance, shift, policy):
+	"""A Daily Shortfall policy's day: [(SHORTFALL, minutes, None, note)] or [] with none,
+	or None when the day counts late entry and early exit instead (arriving after the
+	policy's Latest Arrival).
+
+	The shift's hours (half on a Half Day of leave) less those from the check-in to the
+	check-out and the approved permissions' time outside them, within the shift; time
+	worked past the shift makes up for arriving late. With neither a check-in nor a check-out (marked
+	by HR, work from home) nothing is known and nothing is counted, as with late entry and
+	early exit; with one of them only, the shortfall is not known: the whole shift, for HR
+	to review."""
+	from ms_hrms.permissions import get_approved_permissions
+
+	_shift_type, shift_start, shift_end = shift
+	checkin = get_datetime(attendance.get("in_time")) if attendance.get("in_time") else None
+	checkout = get_datetime(attendance.get("out_time")) if attendance.get("out_time") else None
+	latest = flt(policy.get("latest_arrival_hours"))
+	if latest > 0 and checkin and checkin > shift_start + timedelta(hours=latest):
+		attendance.after_latest_arrival = latest
+		return None
+	required = (shift_end - shift_start).total_seconds() / 60
+	# Half a day of leave; a Half Day for too few hours worked owes the whole shift.
+	if attendance.get("status") == "Half Day" and attendance.get("leave_type"):
+		required /= 2
+	if not checkin and not checkout:
+		return []
+	if not checkin or not checkout or checkout <= checkin:
+		return [(SHORTFALL, required, None, frappe._dict(missing=True, required=required))]
+	worked = (checkout - checkin).total_seconds() / 60
+	permissions = get_approved_permissions(attendance.employee, attendance.attendance_date, shift_start)
+	away = _union(
+		(max(p.start, shift_start), min(p.end, shift_end)) for p in permissions if min(p.end, shift_end) > max(p.start, shift_start)
+	)
+	credit = sum((end - start).total_seconds() for start, end in _outside(away, checkin, checkout)) / 60
+	minutes = max(0.0, required - worked - credit)
+	if minutes <= 0:
+		return []
+	return [(SHORTFALL, minutes, None, frappe._dict(required=required, worked=worked, credit=credit, permissions=permissions))]
+
+
+def _union(spans):
+	merged = []
+	for start, end in sorted(spans):
+		if merged and start <= merged[-1][1]:
+			merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+		else:
+			merged.append((start, end))
+	return merged
+
+
+def _outside(spans, start, end):
+	"""The parts of the spans before start or after end."""
+	for span_start, span_end in spans:
+		if span_start < start:
+			yield span_start, min(span_end, start)
+		if span_end > end:
+			yield max(span_start, end), span_end
+
+
+def _hours(minutes):
+	minutes = round(minutes)
+	return f"{minutes // 60}:{minutes % 60:02d}"
+
+
+def _shortfall_extra(note):
+	"""What the shortfall is made of, in the remarks; with no check-in or check-out, for HR
+	to review."""
+	from ms_hrms.permissions import describe
+
+	def extra(result):
+		if note.get("missing"):
+			return {
+				"deduction_type": "Review Required",
+				"deduction_value": 0,
+				"deduction_amount": 0,
+				"review_required": 1,
+				"remarks": _("No check-in or check-out: the day's shortfall is not known. Counted as the whole shift ({0}) for HR to review.").format(_hours(note.required)),
+			}
+		lines = [_("Required {0}, worked {1} (check-in to check-out).").format(_hours(note.required), _hours(note.worked))]
+		if note.credit:
+			lines.append(
+				_("Approved permissions {0}: {1}.").format(
+					_hours(note.credit), ", ".join(describe(permission) for permission in note.permissions)
+				)
+			)
+		return {"remarks": "\n".join(filter(None, [result.get("remarks"), *lines]))}
+
+	return extra
+
+
+def _extra(item):
+	"""A permission's finding or a shortfall's note, as calculate_for_employee's extra."""
+	return _permission_extra(item) if item.get("permission") else _shortfall_extra(item)
 
 
 def get_permission_findings(attendance, shift_start):
@@ -522,5 +634,6 @@ def _detail(employee, attendance, payroll_period, shift_type, shift_start, shift
 		"penalty_type": penalty_type,
 		"policy": policy.name,
 		**result,
-		"remarks": "\n".join(filter(None, [result.get("remarks"), get_times_remark(attendance)])) or None,
+		"remarks": "\n".join(filter(None, [result.get("remarks"), _late_arrival_remark(attendance), get_times_remark(attendance)]))
+		or None,
 	}

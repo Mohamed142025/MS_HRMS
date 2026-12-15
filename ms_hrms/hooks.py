@@ -39,6 +39,7 @@ after_migrate = [
 	"ms_hrms.advance_repayment.setup",
 	"ms_hrms.checkin_guard.setup",
 	"ms_hrms.hr_dashboard.setup",
+	"ms_hrms.public_holiday_work.setup",
 	"ms_hrms.sick_leave.setup",
 	"ms_hrms.sales_incentive.setup",
 ]
@@ -292,7 +293,9 @@ doc_events = {
 		"on_cancel": "ms_hrms.advance_repayment.on_payment_cancel",
 	},
 	"Salary Slip": {
+		# Public Holiday Working Days, before the components are calculated.
 		"before_validate": [
+			"ms_hrms.public_holiday_work.set_public_holiday_days",
 			# Sick leave deduction days, by the leave type's compensation tiers (sick_leave).
 			"ms_hrms.sick_leave.set_sick_leave",
 			# The month's sales incentive, by the target's achievement (sales_incentive).
