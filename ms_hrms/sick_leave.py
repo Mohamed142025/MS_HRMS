@@ -40,10 +40,17 @@ def setup():
 		{
 			"Leave Type": [
 				{
+					"fieldname": "custom_sick_leave_section",
+					"fieldtype": "Section Break",
+					"label": "Sick Leave",
+					"depends_on": "eval:!doc.is_lwp && !doc.is_ppl",
+					"insert_after": "is_compensatory",
+				},
+				{
 					"fieldname": FLAG,
 					"fieldtype": "Check",
 					"label": "Sick Leave with Compensation Tiers",
-					"insert_after": "fraction_of_daily_salary_per_leave",
+					"insert_after": "custom_sick_leave_section",
 					"description": "Paid in part by the tiers below, by the days taken in the calendar year; the "
 					"rest of a day's pay is deducted by a component using the salary slip's Sick Leave "
 					"Deduction Days. Taken in whole days.",

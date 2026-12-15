@@ -138,11 +138,18 @@ def setup():
 			],
 			"Salary Component": [
 				{
+					# A tab after Condition & Formula: a section there would be put at the form's end.
+					"fieldname": "custom_sales_incentive_tab",
+					"fieldtype": "Tab Break",
+					"label": "Sales Incentive",
+					"depends_on": "eval:doc.type=='Earning'",
+					"insert_after": "help",
+				},
+				{
 					"fieldname": FLAG,
 					"fieldtype": "Check",
 					"label": "Sales Incentive by Target Achievement",
-					"depends_on": "eval:doc.type=='Earning'",
-					"insert_after": "amount_based_on_formula",
+					"insert_after": "custom_sales_incentive_tab",
 					"description": "The incentive of the employee's Sales Person, paid by the achievement of the month's "
 					"target on the salary slip. The formula is set.",
 				},

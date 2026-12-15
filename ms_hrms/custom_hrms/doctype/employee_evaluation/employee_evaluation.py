@@ -420,7 +420,7 @@ def setup():
 					"label": "مكون راتب الحوافز",
 					"fieldtype": "Link",
 					"options": "Salary Component",
-					"insert_after": "payroll_based_on",
+					"insert_after": "custom_ms_components_section",
 					"description": "المكون الذي يُصرف عليه حافز تقييم الموظفين.",
 					"module": "Custom Hrms",
 				}

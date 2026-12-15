@@ -51,7 +51,7 @@ def setup():
 			"fieldtype": "Section Break",
 			"label": "Repayment Plan",
 			"depends_on": "eval:doc.docstatus==1",
-			"insert_after": "paid_amount",
+			"insert_after": "return_amount",
 		},
 		{
 			"fieldname": "custom_repayment_months",
@@ -124,15 +124,27 @@ def setup():
 			"insert_after": "custom_repayment_schedule_section",
 		},
 	]
+	# With the Employee Evaluation's incentive component, in a section after Other Settings.
 	settings = [
+		{
+			"fieldname": "custom_ms_components_section",
+			"fieldtype": "Section Break",
+			"label": "Salary Components of HR Features",
+			"insert_after": "create_overtime_slip",
+		},
+		{
+			"fieldname": "custom_ms_components_column",
+			"fieldtype": "Column Break",
+			"insert_after": "custom_incentive_salary_component",
+		},
 		{
 			"fieldname": COMPONENT_FIELD,
 			"fieldtype": "Link",
 			"label": "Advance Repayment Component",
 			"options": "Salary Component",
 			"description": "The deduction that employee advance installments are deducted from salaries as.",
-			"insert_after": "create_overtime_slip",
-		}
+			"insert_after": "custom_ms_components_column",
+		},
 	]
 	create_custom_fields({"Employee Advance": fields, "Payroll Settings": settings}, update=True)
 

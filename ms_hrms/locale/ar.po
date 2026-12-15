@@ -9458,3 +9458,7 @@ msgstr "شرائح"
 #: ms_hrms/sales_incentive.py
 msgid "Tiers: the part set for the tier the achievement is in. Achievement Percentage: the achievement itself, at most 100%."
 msgstr "شرائح: النسبة المحددة للشريحة التي يقع فيها التحقيق. نسبة التحقيق: نسبة التحقيق نفسها بحد أقصى 100%."
+
+#: ms_hrms/advance_repayment.py
+msgid "Salary Components of HR Features"
+msgstr "مكونات الرواتب لخصائص الموارد البشرية"
