@@ -9498,3 +9498,19 @@ msgstr "الانصراف المبكر حسب السياسة"
 #: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
 msgid "Penalty Policy"
 msgstr "سياسة الجزاءات"
+
+#: ms_hrms/custom_hrms/doctype/permission_request/permission_request.py
+msgid "{0} is a holiday for {1}: no permission on a day off."
+msgstr "يوم {0} عطلة لـ {1}: لا يمكن تسجيل إذن في يوم عطلة."
+
+#: ms_hrms/custom_hrms/doctype/permission_request/permission_request.py
+msgid "Permission on a Holiday"
+msgstr "إذن في يوم عطلة"
+
+#: ms_hrms/custom_hrms/doctype/permission_request/permission_request.py
+msgid "{0} is on {1} on {2}: no permission on a day of full-day leave."
+msgstr "{0} في {1} يوم {2}: لا يمكن تسجيل إذن في يوم إجازة كاملة."
+
+#: ms_hrms/custom_hrms/doctype/permission_request/permission_request.py
+msgid "Permission on a Leave Day"
+msgstr "إذن في يوم إجازة"

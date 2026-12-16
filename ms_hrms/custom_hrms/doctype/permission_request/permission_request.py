@@ -481,6 +481,8 @@ class PermissionRequest(Document):
                 title=_("No Shift"),
             )
 
+        self.validate_working_day(shift)
+
         start = permission_rules.place(self.from_time, shift.start)
         end = permission_rules.place(self.to_time, shift.start)
         shift_text = _("{0} shift, from {1} to {2}").format(
@@ -512,6 +514,62 @@ class PermissionRequest(Document):
                     rule,
                 ),
                 title=_("Permission Outside the Shift"),
+            )
+
+    def validate_working_day(self, shift):
+        """
+        No permission on a day off: a holiday or weekly off of the shift's
+        holiday list (else the employee's), or a day of full-day leave
+        (approved Leave Application or On Leave attendance; half a day is
+        a working day).
+        """
+
+        from erpnext.setup.doctype.employee.employee import get_holiday_list_for_employee
+        from erpnext.setup.doctype.holiday_list.holiday_list import is_holiday
+
+        day = frappe.utils.getdate(self.permission_date)
+        employee = frappe.bold(self.employee_name or self.employee)
+        date_text = frappe.bold(frappe.format(day, "Date"))
+
+        holiday_list = frappe.get_cached_value(
+            "Shift Type", shift.name, "holiday_list"
+        ) or get_holiday_list_for_employee(
+            self.employee, raise_exception=False, as_on=day
+        )
+        if holiday_list and is_holiday(holiday_list, day):
+            frappe.throw(
+                _("{0} is a holiday for {1}: no permission on a day off.").format(
+                    date_text, employee
+                ),
+                title=_("Permission on a Holiday"),
+            )
+
+        leave = frappe.db.sql(
+            """
+            select leave_type from `tabLeave Application`
+            where employee = %(employee)s and docstatus = 1 and status = 'Approved'
+                and %(day)s between from_date and to_date
+                and not (half_day = 1 and (half_day_date = %(day)s
+                    or (half_day_date is null and from_date = to_date)))
+            limit 1
+            """,
+            {"employee": self.employee, "day": day},
+        )
+        on_leave = leave or frappe.db.get_value(
+            "Attendance",
+            {"employee": self.employee, "attendance_date": day, "docstatus": 1, "status": "On Leave"},
+            ["leave_type"],
+            as_dict=True,
+        )
+        if on_leave:
+            leave_type = leave[0][0] if leave else on_leave.leave_type
+            frappe.throw(
+                _("{0} is on {1} on {2}: no permission on a day of full-day leave.").format(
+                    employee,
+                    frappe.bold(_(leave_type or "Leave")),
+                    date_text,
+                ),
+                title=_("Permission on a Leave Day"),
             )
 
     def calculate_duration(self):

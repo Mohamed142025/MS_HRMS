@@ -286,6 +286,47 @@ class UnitTestPermissionRules(PermissionTestCase):
 			self.assertIn("09:00", message)
 			self.assertIn("17:00", message)
 
+	def holiday_on(self, day, weekly_off):
+		holidays = self.add(
+			"Holiday List", holiday_list_name=frappe.generate_hash(length=8), from_date="2026-01-01", to_date="2026-12-31",
+			holidays=[{"holiday_date": day, "description": "Off", "weekly_off": weekly_off}],
+		)  # fmt: skip
+		frappe.db.set_value("Shift Type", self.shift, "holiday_list", holidays)
+		frappe.clear_document_cache("Shift Type", self.shift)
+
+	def test_no_permission_on_a_holiday(self):
+		for weekly_off in (1, 0):
+			self.holiday_on(DAY, weekly_off)
+			self.assert_refused(
+				"is a holiday", self.request("During Working Hours", "12:00:00", "13:00:00").validate_within_shift
+			)
+		# The next day is a working day.
+		request = self.request("During Working Hours", "12:00:00", "13:00:00")
+		request.permission_date = NEXT_DAY
+		request.validate_within_shift()
+
+	def add_leave(self, **values):
+		return self.add(
+			"Leave Application",
+			**{"employee": self.employee, "leave_type": "Casual Leave", "from_date": DAY, "to_date": DAY,
+			   "status": "Approved", "docstatus": 1, **values},
+		)  # fmt: skip
+
+	def test_no_permission_on_a_day_of_leave(self):
+		leave = self.add_leave(from_date="2026-10-31", to_date=NEXT_DAY)
+		self.assert_refused("full-day leave", self.request("Late Arrival", "09:00:00", "11:00:00").validate_within_shift)
+		# Not when the leave is not approved.
+		frappe.db.set_value("Leave Application", leave, "status", "Rejected")
+		self.request("Late Arrival", "09:00:00", "11:00:00").validate_within_shift()
+
+	def test_a_permission_on_a_half_day_of_leave(self):
+		self.add_leave(half_day=1, half_day_date=DAY)
+		self.request("Early Leave", "15:00:00", "17:00:00").validate_within_shift()
+
+	def test_no_permission_on_leave_attendance(self):
+		self.add_attendance(self.employee, status="On Leave", in_time=None, out_time=None)
+		self.assert_refused("full-day leave", self.request("Late Arrival", "09:00:00", "11:00:00").validate_within_shift)
+
 	def test_no_shift(self):
 		frappe.db.set_value("Employee", self.employee, "default_shift", None)
 		self.assert_refused("has no shift", self.request("Late Arrival", "09:00:00", "11:00:00").validate_within_shift)
