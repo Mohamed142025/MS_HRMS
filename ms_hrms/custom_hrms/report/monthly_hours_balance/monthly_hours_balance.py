@@ -1,7 +1,8 @@
 """Each employee's official hours for a period (a month by default), by their shift, and where they went: worked,
 leave, absence, lateness, early exit, permissions and overtime (ms_hrms.hours_balance).
 Lateness and early exit both as they were (from the shift's start and end, with no grace)
-and as the employee's Attendance Penalty Policy counts them (policy_minutes). Seen by
+and as the employee's Attendance Penalty Policy counts them, with the deduction it makes
+of them as hours and as an amount (policy_minutes). Seen by
 those who see the HR Dashboard."""
 
 import frappe
@@ -33,6 +34,9 @@ def execute(filters=None):
 				"late_policy": policy and round(policy.late, 4),
 				"late_policy_days": policy and policy.late_days,
 				"early_policy": policy and round(policy.early, 4),
+				"deduction_hours": policy and round(policy.deduction_hours, 4),
+				"deduction_amount": policy and policy.deduction_amount,
+				"review_required": policy and policy.review_required,
 			}
 		)
 	return get_columns(), data
@@ -83,6 +87,9 @@ def get_columns():
 		days("Late Days per Policy", "late_policy_days"),
 		hours("Actual Early Exit", "early_actual", 120),
 		hours("Early Exit per Policy", "early_policy", 130),
+		hours("Deduction Hours", "deduction_hours", 120),
+		{"label": _("Deduction Amount"), "fieldname": "deduction_amount", "fieldtype": "Currency", "width": 120},
+		days("To Review", "review_required"),
 		{"label": _("Penalty Policy"), "fieldname": "penalty_policy", "fieldtype": "Link", "options": "Attendance Penalty Policy", "width": 160},
 		hours("Permissions", "permission"),
 		hours("Overtime", "overtime"),

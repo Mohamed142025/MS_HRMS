@@ -92,3 +92,42 @@ class TestLateByPolicy(AttendancePenaltyTestCase):
 		self.assertAlmostEqual(result.late, expected["late"])
 		self.assertAlmostEqual(result.early, expected["early"])
 		self.assertGreater(flt(expected["late"]), 0)
+
+	def test_deductions_by_the_occurrence(self):
+		# The first time is free, every other time an hour.
+		rules = [
+			{"enabled": 1, "occurrence_number": 1, "max_late_minutes": 0, "deduction_type": "No Deduction", "deduction_value": 0},
+			{"enabled": 1, "occurrence_number": 0, "max_late_minutes": 0, "deduction_type": "Hour", "deduction_value": 1},
+		]
+		employee, policy = self.employee_with_policy(entry_rules=rules)
+		for day in (DAY, DAY_2, "2026-11-03"):
+			self.add_attendance(employee, day=day, in_time="09:30:00")
+		result = policy_minutes(employee, FROM, TO)
+		self.assertAlmostEqual(result.deduction_hours, 2)
+		# From the second day on, the first one is still the first time.
+		self.assertAlmostEqual(policy_minutes(employee, DAY_2, TO).deduction_hours, 2)
+		self.assertAlmostEqual(policy_minutes(employee, "2026-11-03", TO).deduction_hours, 1)
+
+	def test_a_quarter_day_is_a_quarter_of_the_policys_day(self):
+		rules = [{"enabled": 1, "occurrence_number": 0, "max_late_minutes": 0, "deduction_type": "Quarter Day", "deduction_value": 0}]
+		employee, _policy = self.employee_with_policy(entry_rules=rules, working_hours_per_day=8)
+		self.add_attendance(employee, in_time="09:40:00")
+		self.assertAlmostEqual(policy_minutes(employee, FROM, TO).deduction_hours, 2)
+
+	def test_the_same_deduction_as_the_processing(self):
+		rules = [
+			{"enabled": 1, "occurrence_number": 1, "max_late_minutes": 0, "deduction_type": "No Deduction", "deduction_value": 0},
+			{"enabled": 1, "occurrence_number": 0, "max_late_minutes": 30, "deduction_type": "Minutes × Multiplier", "deduction_value": 2},
+			{"enabled": 1, "occurrence_number": 0, "max_late_minutes": 0, "deduction_type": "Half Day", "deduction_value": 0},
+		]
+		employee, policy = self.employee_with_policy(entry_rules=rules, exit_rules=rules, tiers_from_shift_start=1)
+		for day, in_time, out_time in (
+			(DAY, "09:20:00", "17:00:00"), (DAY_2, "09:25:00", "16:30:00"), ("2026-11-03", "10:30:00", "17:00:00"),
+		):  # fmt: skip
+			self.add_attendance(employee, day=day, in_time=in_time, out_time=out_time)
+		details = self.calculate(employee, policy)
+		result = policy_minutes(employee, FROM, TO)
+		self.assertAlmostEqual(result.deduction_amount, sum(flt(row["deduction_amount"]) for row in details), places=2)
+		self.assertGreater(result.deduction_amount, 0)
+		# 25 × 2 and 30 × 2 minutes, and half of an 8 hour day.
+		self.assertAlmostEqual(result.deduction_hours, (50 + 60) / 60 + 4)

@@ -9514,3 +9514,7 @@ msgstr "{0} في {1} يوم {2}: لا يمكن تسجيل إذن في يوم إ�
 #: ms_hrms/custom_hrms/doctype/permission_request/permission_request.py
 msgid "Permission on a Leave Day"
 msgstr "إذن في يوم إجازة"
+
+#: ms_hrms/custom_hrms/report/monthly_hours_balance/monthly_hours_balance.py
+msgid "Deduction Hours"
+msgstr "ساعات الخصم"

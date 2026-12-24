@@ -461,20 +461,24 @@ def policy_minutes(employee, from_date, to_date):
 	them, as Attendance Penalty Processing does (calculate_for_employee): none within the
 	grace period while grace is left, else the minutes the tiers go by (from the shift start
 	or after grace: tier_minutes). Coming back late from a permission and a Daily Shortfall
-	count as lateness. None without a policy."""
+	count as lateness. With the deduction the rules make of them, as hours (deduction_hours)
+	and as an amount, and the times no rule fits (review_required). Occurrences and grace
+	are counted from the start of the policy's reset period. None without a policy."""
 	policy = get_applicable_policy(employee, as_of=from_date)
 	if not policy:
 		return None
 	from_date, to_date = getdate(from_date), getdate(to_date)
 	allowed = cint(policy.allowed_grace_occurrences)
-	# With a limit, the grace taken earlier in the reset period counts.
-	read_from = get_period_start(from_date, policy.reset_period) if allowed else from_date
-	result = frappe._dict(policy=policy.name, late=0.0, early=0.0, late_days=set(), early_days=set())
-	used, period = 0, None
-	for attendance in get_attendance_rows(employee, read_from, to_date):
+	salary_basis, _slip = get_salary_basis(employee, policy, from_date, to_date, policy.salary_component)
+	result = frappe._dict(
+		policy=policy.name, late=0.0, early=0.0, late_days=set(), early_days=set(),
+		deduction_hours=0.0, deduction_amount=0.0, review_required=0,
+	)  # fmt: skip
+	occurrence, used, period = 0, 0, None
+	for attendance in get_attendance_rows(employee, get_period_start(from_date, policy.reset_period), to_date):
 		day = getdate(attendance.attendance_date)
 		if get_period_start(day, policy.reset_period) != period:
-			period, used = get_period_start(day, policy.reset_period), 0
+			period, occurrence, used = get_period_start(day, policy.reset_period), 0, 0
 		shift = get_shift_window(attendance)
 		if not shift[1] or not shift[2]:
 			continue
@@ -484,10 +488,17 @@ def policy_minutes(employee, from_date, to_date):
 			available = not within or not allowed or used < allowed
 			if within:
 				used += 1
+			if not within or not available:
+				occurrence += 1
 			if day < from_date or (within and available):
 				continue
-			penalty = calculate_penalty(policy, attendance, penalty_type, minutes, shift[1], shift[2], 1, available, grace)
+			penalty = calculate_penalty(policy, attendance, penalty_type, minutes, shift[1], shift[2], occurrence, available, grace)
 			counted = tier_minutes(policy, penalty["actual_minutes"], penalty["counted_minutes"])
+			result.review_required += cint(penalty["review_required"])
+			result.deduction_hours += deduction_hours(penalty["deduction_type"], penalty["deduction_value"], policy, counted)
+			result.deduction_amount += calculate_deduction_amount(
+				penalty["deduction_type"], penalty["deduction_value"], salary_basis, policy, counted
+			)
 			if not counted:
 				continue
 			kind = "early" if penalty_type == "Early Exit" else "late"
@@ -495,6 +506,21 @@ def policy_minutes(employee, from_date, to_date):
 			result[f"{kind}_days"].add(day)
 	result.late_days, result.early_days = len(result.late_days), len(result.early_days)
 	return result
+
+
+def deduction_hours(deduction_type, deduction_value, policy, minutes=0):
+	"""A deduction as hours of work: as calculate_deduction_amount, with a day of the policy's
+	Working Hours Per Day."""
+	day = flt(policy.working_hours_per_day)
+	value = flt(deduction_value)
+	return {
+		"Minutes": value / 60,
+		MULTIPLIER: flt(minutes) * value / 60,
+		"Hour": value,
+		"Quarter Day": day / 4 * (value or 1),
+		"Half Day": day / 2 * (value or 1),
+		"Full Day": day * (value or 1),
+	}.get(deduction_type, 0.0)
 
 
 def day_penalties(attendance, shift, policy=None):
