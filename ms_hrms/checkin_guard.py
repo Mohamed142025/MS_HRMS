@@ -1,8 +1,9 @@
 """Check-ins from the employee app: at the site's time, and from the employee's own phone.
 
 - Time: an employee checking themselves in is checked in at the site's clock (Africa/Cairo,
-  synchronised), whatever their phone's clock says. HR adding a check-in for an employee,
-  and the biometric device's imports, keep the time they give.
+  synchronised), whatever their phone's clock says. HR adding a check-in for an employee
+  (themselves too, in the desk), Data Import and the biometric device's imports keep the
+  time and direction they give, with no device or location check (is_self_checkin).
 - Device: the app keeps a random id for the phone it runs on. The first phone an employee
   opens the app on (or checks in from) becomes their registered device (Employee > App
   Check-in Device). On another phone the app is closed to them and a check-in is blocked
@@ -122,13 +123,29 @@ def setup():
 
 
 def is_self_checkin(doc):
-	"""An employee checking themselves in (the app), not HR nor an import."""
+	"""An employee checking themselves in (the app), not HR nor an import.
+
+	Never an import (Data Import, the biometric device's, a patch or migration), whoever
+	runs it: its check-ins keep their time and direction, with no device or location check.
+	Else the user's own employee: with the phone's id, which the app sends, always; without
+	it, HR adding a check-in for themselves in the desk, but not an employee who is not HR,
+	so that leaving the id out does not let them choose the time."""
 	user = frappe.session.user
-	return (
-		user not in ("Administrator", "Guest")
-		and not doc.get("custom_biometric_import")
-		and frappe.db.get_value("Employee", doc.employee, "user_id") == user
-	)
+	if (
+		user in ("Administrator", "Guest")
+		or doc.get("custom_biometric_import")
+		or frappe.flags.in_import
+		or frappe.flags.in_patch
+		or frappe.flags.in_migrate
+	):
+		return False
+	if frappe.db.get_value("Employee", doc.employee, "user_id") != user:
+		return False
+	if (doc.get("custom_app_device") or "").strip():
+		return True
+	from ms_hrms.request_approvers import sees_all
+
+	return not sees_all(user)
 
 
 def device_state(employee, device):

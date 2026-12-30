@@ -103,6 +103,58 @@ class UnitTestCheckinDirection(UnitTestCase):
 		self.assertEqual(doc.log_type, "IN")
 		self.assertIn("ms_hrms.checkin_guard.before_insert", frappe.get_doc_hooks()["Employee Checkin"]["before_insert"])
 
+	def own_check_in(self, user, **values):
+		"""A check-in the user adds for their own employee, as they give it."""
+		doc = frappe.get_doc(
+			{"doctype": "Employee Checkin", "employee": self.employee, "log_type": "OUT", "time": f"{DAY} 07:00:00", **values}
+		)
+		frappe.set_user(user)
+		try:
+			with patch.object(checkin_guard, "now_datetime", return_value=at("12:00:00")):
+				checkin_guard.before_insert(doc)
+				return doc, checkin_guard.is_self_checkin(doc)
+		finally:
+			frappe.set_user("Administrator")
+
+	def make_hr(self, user):
+		frappe.get_doc("User", user).add_roles("HR Manager")
+
+	def test_an_import_keeps_the_sheet_s_time_for_the_importer_s_own_employee(self):
+		self.make_hr(self.user)
+		frappe.flags.in_import = True
+		self.addCleanup(setattr, frappe.flags, "in_import", False)
+		doc, self_checkin = self.own_check_in(self.user)
+		self.assertFalse(self_checkin)
+		self.assertEqual((str(doc.time), doc.log_type), (f"{DAY} 07:00:00", "OUT"))
+		self.assertFalse(doc.get("custom_device_check"))
+		# Even an employee who is not HR, whom an import is not the app.
+		doc, self_checkin = self.own_check_in(self.add_person(self.shift)[0])
+		self.assertFalse(self_checkin)
+
+	def test_hr_adding_their_own_check_in_in_the_desk(self):
+		self.make_hr(self.user)
+		doc, self_checkin = self.own_check_in(self.user)
+		self.assertFalse(self_checkin)
+		self.assertEqual((str(doc.time), doc.log_type), (f"{DAY} 07:00:00", "OUT"))
+
+	def test_hr_in_the_app_is_held_to_it(self):
+		self.make_hr(self.user)
+		doc, self_checkin = self.own_check_in(self.user, custom_app_device="phone-1")
+		self.assertTrue(self_checkin)
+		self.assertEqual((str(doc.time), doc.log_type, doc.custom_device_check), (f"{DAY} 12:00:00", "IN", "Registered Device"))
+		# Another phone: refused, or marked for review, as HR Settings say.
+		frappe.db.set_single_value("HR Settings", checkin_guard.POLICY_FIELD, checkin_guard.BLOCK)
+		with patch.object(checkin_guard.frappe, "enqueue"):
+			self.assertRaises(frappe.ValidationError, self.own_check_in, self.user, custom_app_device="phone-2")
+		frappe.db.set_single_value("HR Settings", checkin_guard.POLICY_FIELD, checkin_guard.REVIEW)
+		doc, _self = self.own_check_in(self.user, custom_app_device="phone-2")
+		self.assertEqual(doc.custom_device_check, "Other Device")
+
+	def test_an_employee_leaving_the_phone_out_is_still_the_app(self):
+		# Not HR: without the phone's id they cannot choose the time.
+		self.assertRaises(frappe.ValidationError, self.own_check_in, self.user)
+		self.assertRaises(frappe.ValidationError, self.own_check_in, self.user, custom_app_device="  ")
+
 	def test_a_check_out_forgotten_yesterday(self):
 		self.log("08:45:00", day="2027-04-04")
 		self.assertEqual(self.next_at("08:30:00"), "IN")
