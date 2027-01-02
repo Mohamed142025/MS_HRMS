@@ -185,9 +185,12 @@ def mark_read(name):
 # Sending
 
 
-def notify(to_user, message, doctype=None, name=None, from_user=None):
-	"""One notification in the app (and pushed to the user's devices)."""
+def notify(to_user, message, doctype=None, name=None, from_user=None, once_a_day=False):
+	"""One notification in the app (and pushed to the user's devices). once_a_day: not if
+	the user was sent the same message on the same document today (the occasions)."""
 	if not to_user or to_user in ("Guest",):
+		return
+	if once_a_day and sent_today(to_user, message, doctype, name):
 		return
 	doc = frappe.new_doc("PWA Notification")
 	doc.flags.ms_hrms = True
@@ -201,6 +204,19 @@ def notify(to_user, message, doctype=None, name=None, from_user=None):
 		}
 	)
 	doc.insert(ignore_permissions=True)
+
+
+def sent_today(to_user, message, doctype=None, name=None):
+	return frappe.db.exists(
+		"PWA Notification",
+		{
+			"to_user": to_user,
+			"message": message,
+			"reference_document_type": doctype,
+			"reference_document_name": str(name) if name is not None else None,
+			"creation": (">=", str(getdate(now_datetime()))),
+		},
+	)
 
 
 def lang_of(user):
@@ -518,17 +534,42 @@ def get_announcement(name):
 
 def send_occasions(now=None):
 	"""Every few minutes (scheduler): once a day, at HR Settings' time, the reminders and
-	greetings that are on."""
+	greetings that are on.
+
+	Once: the day they were sent is read from the database, not the defaults' cache (a
+	worker's own, which stayed stale all day and sent them every five minutes); one run at a
+	time (a database lock); and the day is saved and committed before sending, so that any
+	other run sees it at once. Should a run fail halfway, the rest wait for the next day
+	rather than be sent twice; notify skips a message a user already has today."""
 	now = get_datetime(now) if now else now_datetime()
 	settings = frappe.get_cached_doc("HR Settings")
 	at = settings.get(OCCASIONS_AT_FIELD) or "09:00:00"
 	if now < get_datetime(f"{now.date()} {at}"):
 		return
-	if frappe.db.get_default(OCCASIONS_SENT) == str(now.date()):
+	today = str(now.date())
+	if occasions_sent_on() == today:
 		return
-	frappe.db.set_default(OCCASIONS_SENT, str(now.date()))
+	lock = f"{frappe.conf.db_name}:{OCCASIONS_SENT}"
+	if not frappe.db.sql("select get_lock(%s, 0)", lock)[0][0]:
+		return
+	try:
+		# Read again, locked: the latest, not this transaction's first view of the table.
+		if occasions_sent_on(for_update=True) == today:
+			return
+		frappe.db.set_default(OCCASIONS_SENT, today)
+		frappe.db.commit()
+		_send_occasions(now.date())
+	finally:
+		frappe.db.sql("select release_lock(%s)", lock)
 
-	today = now.date()
+
+def occasions_sent_on(for_update=False):
+	return frappe.db.get_value(
+		"DefaultValue", {"parent": "__default", "defkey": OCCASIONS_SENT}, "defvalue", for_update=for_update
+	)
+
+
+def _send_occasions(today):
 	employees = frappe.get_all(
 		"Employee",
 		filters={"status": "Active", "user_id": ("is", "set")},
@@ -560,7 +601,7 @@ def _holidays_tomorrow(employees, today):
 			lang = lang_of(employee.user_id)
 			what = frappe.utils.strip_html(holidays[holiday_list] or "").strip()
 			what = _(what, lang=lang) if what else _("Holiday", lang=lang)
-			notify(employee.user_id, t(N_("Tomorrow is a holiday: {0}"), lang, what), "Holiday List", holiday_list, from_user="Administrator")
+			notify(employee.user_id, t(N_("Tomorrow is a holiday: {0}"), lang, what), "Holiday List", holiday_list, from_user="Administrator", once_a_day=True)
 
 
 def _leaves_tomorrow(today):
@@ -578,7 +619,7 @@ def _leaves_tomorrow(today):
 				t(N_("Your {0} starts tomorrow and ends on {1}"), lang, _(leave.leave_type, lang=lang), day_label(leave.to_date, lang)),
 				"Leave Application",
 				leave.name,
-				from_user="Administrator",
+				from_user="Administrator", once_a_day=True,
 			)
 
 
@@ -601,7 +642,7 @@ def _greet(employees, today, date_field):
 			message = t(N_("Happy birthday, {0}! Wishing you a wonderful year."), lang, first)
 		else:
 			message = t(N_("Happy work anniversary, {0}! {1} years with us today."), lang, first, years)
-		notify(person.user_id, message, "Employee", person.name, from_user="Administrator")
+		notify(person.user_id, message, "Employee", person.name, from_user="Administrator", once_a_day=True)
 
 		if not person.department:
 			continue
@@ -613,7 +654,7 @@ def _greet(employees, today, date_field):
 				message = t(N_("Today is {0}'s birthday. Wish them a happy birthday!"), lang, person.employee_name)
 			else:
 				message = t(N_("{0} completes {1} years with us today."), lang, person.employee_name, years)
-			notify(colleague.user_id, message, "Employee", person.name, from_user="Administrator")
+			notify(colleague.user_id, message, "Employee", person.name, from_user="Administrator", once_a_day=True)
 
 
 # Check-in reminder
